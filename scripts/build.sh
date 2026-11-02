@@ -10,7 +10,6 @@ build_variant() {
     podman build \
         --build-arg "FEDORA_MAJOR_VERSION=${FEDORA_MAJOR_VERSION}" \
         --build-arg "BASE_IMAGE=${base}" \
-        --build-arg "IMAGE_NAME=${name}" \
         --build-arg "BUILD_NVIDIA=${nvidia}" \
         --build-arg "BUILD_DESKTOP=${desktop}" \
         -f Containerfile \

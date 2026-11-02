@@ -1,0 +1,17 @@
+[Unit]
+Description=Paddlefish Flatpak preinstall
+Wants=network-online.target
+After=network-online.target paddlefish-firstboot.service
+ConditionPathExists=/usr/bin/flatpak
+ConditionPathExists=!/var/lib/paddlefish/flatpak.rev1.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StateDirectory=paddlefish
+ExecStart=/usr/bin/flatpak preinstall -y --noninteractive --system
+ExecStart=/usr/bin/flatpak override --system --env=GTK_THEME=Adwaita:dark
+ExecStartPost=/usr/bin/touch /var/lib/paddlefish/flatpak.rev1.done
+
+[Install]
+WantedBy=multi-user.target
