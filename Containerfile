@@ -50,8 +50,14 @@ RUN if [ "${BUILD_DESKTOP}" = "Y" ]; then glib-compile-schemas /usr/share/glib-2
 RUN --mount=type=bind,from=akmods_nvidia,src=/rpms,dst=/tmp/akmods-nv-rpms \
     if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia-repo.sh; fi
 
+RUN if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia-mesa.sh; fi
+
 RUN --mount=type=bind,from=akmods_nvidia,src=/rpms,dst=/tmp/akmods-nv-rpms \
-    if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia.sh; fi
+    if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia-install.sh; fi
+
+RUN if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia-verify.sh; fi
+
+RUN if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia-finalize.sh; fi
 
 RUN rm -rf /tmp/scripts /tmp/nvim.root /.gitkeep /run/dnf /var/log/dnf5.log \
          /var/cache/libdnf5 /var/lib/dnf/repos /var/cache/ldconfig/aux-cache

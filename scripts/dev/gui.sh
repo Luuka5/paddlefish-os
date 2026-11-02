@@ -5,7 +5,7 @@ set -euo pipefail
 # subpackages require matching EVRs. Installing a subset then makes dnf5 try to
 # keep both versions ("cannot install both mesa-dri-drivers ... from fedora and
 # ... from updates"). Sync the installed set to the enabled repos first so the
-# whole mesa stack moves together (same approach as scripts/nvidia.sh).
+# whole mesa stack moves together.
 dnf5 distro-sync -y --refresh
 
 # GUI/GPU userspace for Wayland and XWayland. The kernel driver stays on the

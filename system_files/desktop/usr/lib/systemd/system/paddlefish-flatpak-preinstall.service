@@ -2,7 +2,6 @@
 Description=Paddlefish Flatpak preinstall
 Wants=network-online.target
 After=network-online.target paddlefish-firstboot.service
-ConditionPathExists=/usr/bin/flatpak
 ConditionPathExists=!/var/lib/paddlefish/flatpak.rev1.done
 
 [Service]
