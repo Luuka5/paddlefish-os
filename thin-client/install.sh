@@ -14,10 +14,6 @@ readonly NIRI_VENDOR_URL="https://github.com/niri-wm/niri/releases/download/${NI
 readonly NIRI_VENDOR_SHA256="407c525cd78710e72455c48741756857ca47dc32910a42f82cd40992a34beed6"
 readonly SMITHAY_REV="ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef"
 
-readonly NWG_DISPLAYS_VERSION="0.5.0"
-readonly NWG_DISPLAYS_URL="https://github.com/nwg-piotr/nwg-displays/archive/refs/tags/v${NWG_DISPLAYS_VERSION}.tar.gz"
-readonly NWG_DISPLAYS_SHA256="28dfe825e7a6a18df62d36aa1b6b7d232ab86b7f06f99994ad00c04e8b4ccfbc"
-
 # Perideck artifacts are fetched as pinned raw files, checksum-verified below.
 # No Perideck script is fetched at runtime: all copied scripts live in assets/.
 readonly PERIDECK_COMMIT="7b0f997163f26f87c0d7451225d1f3a03f8ae364"
@@ -63,6 +59,8 @@ readonly APT_PACKAGES=(
     foot
     fuzzel
     firefox-esr
+    wdisplays
+    kanshi
     fonts-firacode
     fonts-dejavu-core
     fontconfig
@@ -108,10 +106,6 @@ readonly APT_PACKAGES=(
     xdg-desktop-portal-gtk
     adwaita-icon-theme
     python3
-    python3-gi
-    gir1.2-gtk-3.0
-    gir1.2-gtklayershell-0.1
-    python3-i3ipc
 )
 
 readonly BUILD_PACKAGES=(
@@ -139,13 +133,6 @@ readonly BUILD_PACKAGES=(
     libclang-dev
 )
 
-readonly NWG_BUILD_PACKAGES=(
-    python3-build
-    python3-installer
-    python3-setuptools
-    python3-wheel
-)
-
 export DEBIAN_FRONTEND=noninteractive
 export RUSTUP_HOME="/usr/local/rustup"
 export CARGO_HOME="/usr/local/cargo"
@@ -157,7 +144,6 @@ CONFIG_HASH_DIFFERS=0
 PINNED_PACKAGES=()
 ARTIFACT_DIR=""
 BUILD_DIR=""
-NWG_BUILD_DIR=""
 TARGET_USER=""
 TARGET_HOME=""
 TARGET_GROUP=""
@@ -177,7 +163,6 @@ die() {
 
 cleanup() {
     [[ -z "${BUILD_DIR}" ]] || rm -rf -- "$BUILD_DIR"
-    [[ -z "${NWG_BUILD_DIR}" ]] || rm -rf -- "$NWG_BUILD_DIR"
     [[ -z "${ARTIFACT_DIR}" ]] || rm -rf -- "$ARTIFACT_DIR"
 }
 
@@ -506,51 +491,6 @@ verify_runtime_dependencies() {
     log "Runtime dependency check passed"
 }
 
-nwg_displays_installed() {
-    [[ -x /usr/local/bin/nwg-displays ]] &&
-    [[ -f "${STATE_DIR}/nwg-displays-${NWG_DISPLAYS_VERSION}" ]]
-}
-
-install_nwg_displays() {
-    if nwg_displays_installed; then
-        log "nwg-displays ${NWG_DISPLAYS_VERSION} is already installed"
-        return
-    fi
-
-    log "Installing nwg-displays build packages"
-    apt-get install -y --no-install-recommends "${NWG_BUILD_PACKAGES[@]}"
-    apt-get clean
-
-    NWG_BUILD_DIR="$(mktemp -d /var/tmp/nwg-displays-build.XXXXXX)"
-    local source_archive="${NWG_BUILD_DIR}/nwg-displays.tar.gz"
-    local source_dir="${NWG_BUILD_DIR}/source"
-
-    log "Downloading nwg-displays ${NWG_DISPLAYS_VERSION}"
-    download "$NWG_DISPLAYS_URL" "$source_archive"
-    verify_sha256 "$source_archive" "$NWG_DISPLAYS_SHA256"
-
-    mkdir -p "$source_dir"
-    tar -xzf "$source_archive" -C "$source_dir" --strip-components=1
-
-    log "Building nwg-displays ${NWG_DISPLAYS_VERSION}"
-    (
-        cd "$source_dir"
-        python3 -m build --wheel --no-isolation
-    )
-
-    log "Installing nwg-displays ${NWG_DISPLAYS_VERSION} to /usr/local"
-    python3 -m installer --prefix=/usr/local "$source_dir"/dist/*.whl
-    install -D -m 0644 "$source_dir/nwg-displays.desktop" /usr/local/share/applications/nwg-displays.desktop
-    install -D -m 0644 "$source_dir/nwg-displays.svg" /usr/local/share/pixmaps/nwg-displays.svg
-    install -D -m 0644 "$source_dir/LICENSE" /usr/local/share/licenses/nwg-displays/LICENSE
-    install -D -m 0644 "$source_dir/README.md" /usr/local/share/doc/nwg-displays/README.md
-
-    [[ -x /usr/local/bin/nwg-displays ]] || die "nwg-displays installation failed"
-
-    printf '%s\n' "$NWG_DISPLAYS_VERSION" > "${STATE_DIR}/nwg-displays-${NWG_DISPLAYS_VERSION}"
-    log "Installed nwg-displays ${NWG_DISPLAYS_VERSION}"
-}
-
 validate_config() {
     log "Validating the niri configuration"
     /usr/bin/niri validate --config "${SCRIPT_DIR}/config/niri/config.kdl"
@@ -592,25 +532,25 @@ install_configs() {
     log "Installing desktop configuration"
 
     copy_config "${SCRIPT_DIR}/config/niri/config.kdl" /etc/skel/.config/niri/config.kdl
-    copy_config_if_missing "${SCRIPT_DIR}/config/niri/monitor.kdl" /etc/skel/.config/niri/monitor.kdl
     copy_config "${SCRIPT_DIR}/config/foot/foot.ini" /etc/skel/.config/foot/foot.ini
     copy_config "${SCRIPT_DIR}/config/fuzzel/fuzzel.ini" /etc/skel/.config/fuzzel/fuzzel.ini
     copy_config "${SCRIPT_DIR}/config/gtk-3.0/settings.ini" /etc/skel/.config/gtk-3.0/settings.ini
     copy_config "${SCRIPT_DIR}/config/gtk-4.0/settings.ini" /etc/skel/.config/gtk-4.0/settings.ini
+    copy_config_if_missing "${SCRIPT_DIR}/assets/kanshi/config" /etc/skel/.config/kanshi/config
 
     if [[ -n "${TARGET_USER}" && -n "${TARGET_HOME}" && -d "${TARGET_HOME}" ]]; then
         local dir
         install -d -m 0755 -o "$TARGET_USER" -g "$TARGET_GROUP" "${TARGET_HOME}/.config"
-        for dir in niri foot fuzzel gtk-3.0 gtk-4.0; do
+        for dir in niri foot fuzzel gtk-3.0 gtk-4.0 kanshi; do
             install -d -m 0755 -o "$TARGET_USER" -g "$TARGET_GROUP" "${TARGET_HOME}/.config/${dir}"
         done
 
         copy_config "${SCRIPT_DIR}/config/niri/config.kdl" "${TARGET_HOME}/.config/niri/config.kdl" "$TARGET_USER" "$TARGET_GROUP"
-        copy_config_if_missing "${SCRIPT_DIR}/config/niri/monitor.kdl" "${TARGET_HOME}/.config/niri/monitor.kdl" "$TARGET_USER" "$TARGET_GROUP"
         copy_config "${SCRIPT_DIR}/config/foot/foot.ini" "${TARGET_HOME}/.config/foot/foot.ini" "$TARGET_USER" "$TARGET_GROUP"
         copy_config "${SCRIPT_DIR}/config/fuzzel/fuzzel.ini" "${TARGET_HOME}/.config/fuzzel/fuzzel.ini" "$TARGET_USER" "$TARGET_GROUP"
         copy_config "${SCRIPT_DIR}/config/gtk-3.0/settings.ini" "${TARGET_HOME}/.config/gtk-3.0/settings.ini" "$TARGET_USER" "$TARGET_GROUP"
         copy_config "${SCRIPT_DIR}/config/gtk-4.0/settings.ini" "${TARGET_HOME}/.config/gtk-4.0/settings.ini" "$TARGET_USER" "$TARGET_GROUP"
+        copy_config_if_missing "${SCRIPT_DIR}/assets/kanshi/config" "${TARGET_HOME}/.config/kanshi/config" "$TARGET_USER" "$TARGET_GROUP"
 
         install -d -m 0755 -o "$TARGET_USER" -g "$TARGET_GROUP" "${TARGET_HOME}/Pictures"
         install -d -m 0755 -o "$TARGET_USER" -g "$TARGET_GROUP" "${TARGET_HOME}/Pictures/Screenshots"
@@ -619,26 +559,63 @@ install_configs() {
     fi
 }
 
+remove_stale_nwg_displays() {
+    log "Checking for stale nwg-displays files from earlier installs"
+    local pattern path removed=0
+    local -a matches=()
+
+    for pattern in \
+        '/usr/local/bin/*displays*' \
+        '/usr/local/share/applications/*displays*' \
+        '/usr/local/share/pixmaps/*displays*' \
+        '/usr/local/share/licenses/*displays*' \
+        '/usr/local/share/doc/*displays*' \
+        '/usr/local/lib/python3*/dist-packages/*displays*' \
+        '/usr/local/lib/python3*/site-packages/*displays*' \
+        "${STATE_DIR}/nwg-displays-*"; do
+        mapfile -t matches < <(compgen -G "$pattern" || true)
+        for path in "${matches[@]}"; do
+            [[ -e "$path" || -L "$path" ]] || continue
+            if dpkg -S "$path" >/dev/null 2>&1; then
+                warn "skipping package-owned file: $path"
+                continue
+            fi
+            log "Removing $path"
+            rm -rf -- "$path"
+            removed=1
+        done
+    done
+
+    (( removed )) || log "No stale nwg-displays files found"
+}
+
 # ---------------------------------------------------------------------------
 # Copied Perideck safety patterns: symlink/ownership guards and receipts.
 # ---------------------------------------------------------------------------
 
 safe_parent() {
     local path="$1"
-    local parent
+    local parent mode nearest=""
     parent="$(dirname -- "$path")"
-    while [[ "$parent" != "/" && "$parent" != "." ]]; do
+    while [[ "$parent" != "/" && "$(dirname -- "$parent")" != "/" ]]; do
         if [[ -L "$parent" ]]; then
             die "refusing symlinked system directory: $parent"
         fi
         if [[ -e "$parent" ]]; then
             [[ "$(stat -c '%u' -- "$parent")" == "0" ]] || die "system path not root-owned: $parent"
-            local mode
+            if [[ -z "$nearest" ]]; then
+                nearest="$parent"
+            fi
             mode="$(stat -c '%a' -- "$parent")"
-            (( (8#${mode} & 8#022) == 0 )) || die "system path is group/world writable: $parent"
+            (( (8#${mode} & 8#002) == 0 )) || die "system path is world writable: $parent"
         fi
         parent="$(dirname -- "$parent")"
     done
+
+    if [[ -n "$nearest" ]]; then
+        mode="$(stat -c '%a' -- "$nearest")"
+        (( (8#${mode} & 8#022) == 0 )) || die "system path is group/world writable: $nearest"
+    fi
 }
 
 write_receipt() {
@@ -880,7 +857,7 @@ final_summary() {
     log "Connect the USB-C monitor before rebooting, then log in on tty1."
     log "Start niri manually with: niri"
     log "Use Super+T for foot, Super+D for fuzzel, Super+E for firefox."
-    log "Run nwg-displays from fuzzel to arrange monitors."
+    log "Run wdisplays from fuzzel to arrange monitors (kanshi applies saved profiles automatically)."
     log "Run 'paddlefish-display status' to check USB-C DP readiness."
 }
 
@@ -896,6 +873,7 @@ main() {
     check_platform
 
     install -d -m 0755 "$STATE_DIR"
+    remove_stale_nwg_displays
 
     TARGET_USER="$(detect_target_user || true)"
     if [[ -n "${TARGET_USER}" ]]; then
@@ -912,7 +890,6 @@ main() {
     enable_user_services
     enable_bluetooth
     install_niri
-    install_nwg_displays
     verify_runtime_dependencies
     validate_config
     install_configs

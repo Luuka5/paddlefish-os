@@ -72,10 +72,13 @@ Not included
 ------------
 PowerVR (GPL v2 kernel module + Imagination firmware/libraries), the
 Chromium VA bridge (LGPL-2.1-or-later), the Cedar runtime, UxPlay/AirPlay,
-Xfce panel helpers and the gpu-telemetry collector are NOT copied into this
-repository. Vendor binaries and firmware are not redistributed here.
+Xfce panel helpers, the gpu-telemetry collector and nwg-displays are NOT copied
+into this repository. Vendor binaries and firmware are not redistributed here.
 
-System dependencies (foot, fuzzel, firefox-esr, niri, PipeWire, WirePlumber,
-pavucontrol, bluez, NetworkManager, kernel, device-tree compiler outputs,
-etc.) are installed by the system package manager and keep their own
-licenses; their source and binaries are not redistributed in this directory.
+System dependencies (foot, fuzzel, firefox-esr, wdisplays, kanshi, niri,
+PipeWire, WirePlumber, pavucontrol, bluez, NetworkManager, kernel,
+device-tree compiler outputs, etc.) are installed by the system package
+manager and keep their own licenses; their source and binaries are not
+redistributed in this directory. wdisplays and kanshi come from the Debian
+trixie repository, not from this branch; assets/kanshi/config is original to
+this branch.

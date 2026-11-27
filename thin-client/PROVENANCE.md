@@ -53,13 +53,35 @@ Other pinned downloads (unchanged from the original thin client):
 | --- | --- | --- | --- |
 | niri | `26.04` (`8ed0da44d974c32c6877d2f4630c314da0717ecb`) | `https://github.com/niri-wm/niri/archive/refs/tags/v26.04.tar.gz` | `134c602d8e0d53413a52d6cd58f9ce7e79a07d03288ee0a51ba1abd5db1b1ad9` |
 | niri vendored deps | `26.04` | `https://github.com/niri-wm/niri/releases/download/v26.04/niri-26.04-vendored-dependencies.tar.xz` | `407c525cd78710e72455c48741756857ca47dc32910a42f82cd40992a34beed6` |
-| nwg-displays | `0.5.0` | `https://github.com/nwg-piotr/nwg-displays/archive/refs/tags/v0.5.0.tar.gz` | `28dfe825e7a6a18df62d36aa1b6b7d232ab86b7f06f99994ad00c04e8b4ccfbc` |
+
+## Display tools (Debian trixie apt)
+
+`wdisplays` and `kanshi` are installed from the Debian trixie arm64 repository
+by `apt-get install --no-install-recommends`, with no upstream source URL,
+version pin or SHA-256: APT's own signed repository metadata is the trust
+boundary, exactly as for the other runtime packages. Recorded versions at the
+time of writing: `wdisplays 1.1.1-1+b2` and `kanshi 1.5.1-2+b1`. `apt upgrade`
+may change them; `PIN_KERNEL=1` holds only kernel/firmware packages, not these.
+
+Both use `wlr-output-management-unstable-v1`; niri 26.04 implements version 4.
+`wdisplays` is a manual GTK GUI (transient changes), `kanshi` is a hotplug
+profile daemon started by `spawn-at-startup "/usr/bin/kanshi"` in the niri
+config. `assets/kanshi/config` is an original commented starter (no profiles),
+authored for this branch; it is not copied from Paddlefish `main`, whose
+`shikane` config uses a different TOML format. Shikane itself is not packaged
+in Debian trixie, so it was not used.
+
+The source-built `nwg-displays` 0.5.0 wheel was dropped: its `python3 -m
+installer` step (Debian's `python3-installer 0.7.0`) refuses to overwrite
+existing files, so a partial earlier install broke re-runs. `install.sh` now
+cleans up any leftover `nwg-displays` files instead; `uninstall.sh` does the
+same.
 
 ## Copied from Paddlefish `main`
 
 | Destination | Source | Status |
 | --- | --- | --- |
-| `config/niri/config.kdl` | `system_files/all/etc/skel/.config/niri/config.kdl` | Adapted: removed Waybar/nm-applet startup, Waybar toggle, Bluetooth helper binds, swaylock, mako, orca, `playerctl`, `brightnessctl`; kept Srcery colors, navigation/workspace/layout binds, screenshots, Firefox PiP rule, `wpctl` volume keys; added `include "monitor.kdl"`. |
+| `config/niri/config.kdl` | `system_files/all/etc/skel/.config/niri/config.kdl` | Adapted: removed Waybar/nm-applet startup, Waybar toggle, Bluetooth helper binds, swaylock, mako, orca, `playerctl`, `brightnessctl`; kept Srcery colors, navigation/workspace/layout binds, screenshots, Firefox PiP rule, `wpctl` volume keys; replaced the `nwg-displays` `monitor.kdl` include with `spawn-at-startup "/usr/bin/kanshi"`. |
 | `config/foot/foot.ini` | `system_files/all/etc/skel/.config/foot/foot.ini` | Adapted: `font=FiraCode:size=9`. |
 | `config/fuzzel/fuzzel.ini` | `system_files/all/etc/skel/.config/fuzzel/fuzzel.ini` | Adapted: `font=FiraCode:size=12`. |
 | `config/gtk-3.0/settings.ini` | `system_files/all/etc/skel/.config/gtk-3.0/settings.ini` | Verbatim. |
@@ -92,8 +114,11 @@ Xorg/Xfce/glamor/GLX/XPresent, `xrandr` mode-setting, `startx`/tty2
 reservation, `modetest` DE-0 bootstrap, XREAL 1S native-mode table and USB
 power-reset, blueman/wpa_gui, Netplan/wpa_supplicant network changes,
 greetd autologin, PowerVR, Chromium/Cedar hardware video, AirPlay, Xfce
-panel/genmon/telemetry. These conflict with the required Wayland/niri +
-Firefox + fuzzel desktop, or are not applicable to a generic USB-C DP monitor.
+panel/genmon/telemetry, and the source-built `nwg-displays` 0.5.0 wheel
+(replaced by the Debian `wdisplays` + `kanshi` packages; see
+[Display tools](#display-tools-debian-trixie-apt)). These conflict with the
+required Wayland/niri + Firefox + fuzzel desktop, are not applicable to a
+generic USB-C DP monitor, or were dropped to remove an idempotency failure.
 
 ## Kernel mismatch
 

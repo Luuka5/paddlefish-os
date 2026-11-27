@@ -175,22 +175,24 @@ The installer does not edit Netplan, reconfigure `systemd-networkd`, or invoke
 
 From the paddlefish thin-client branch:
 
-- Installs a minimal Wayland desktop package set: `foot`, `fuzzel`,
-  `firefox-esr`, PipeWire/WirePlumber, `pavucontrol`, NetworkManager, fonts,
-  portals, OpenSSH client, and the Mesa/XCB runtime libraries niri loads.
+- Installs a minimal Wayland desktop package set from Debian trixie apt:
+  `foot`, `fuzzel`, `firefox-esr`, `wdisplays`, `kanshi`,
+  PipeWire/WirePlumber, `pavucontrol`, NetworkManager, fonts, portals, OpenSSH
+  client, and the Mesa/XCB runtime libraries niri loads.
 - Keeps NetworkManager available for `nmtui` and `nmcli`, but does not invoke
   `systemctl` or Netplan to start, enable, disable, or reconfigure networking.
 - Builds niri v26.04 from pinned source and pinned vendored dependencies,
   verifying both SHA-256 checksums. The build embeds the pinned commit.
-- Builds and installs `nwg-displays` 0.5.0 from pinned source under
-  `/usr/local`, verifying its SHA-256 checksum.
+- Removes leftover `nwg-displays` files from earlier installs under
+  `/usr/local` (globs guarded by `dpkg -S`), so a partial previous install
+  cannot break a re-run.
 - Verifies niri's runtime libraries with `ldconfig`/`ldd` and reports the
   Debian package that provides any missing library.
 - Installs niri directly from the built artifacts, without `cargo-deb` and
   without pulling the unused `alacritty` dependency.
-- Installs the copied niri, foot, fuzzel, and GTK configuration into
-  `/etc/skel` and the current human user's home directory. The niri config
-  includes `monitor.kdl`; an empty placeholder is created only when missing.
+- Installs the copied niri, foot, fuzzel, GTK and kanshi configuration into
+  `/etc/skel` and the current human user's home directory. The kanshi starter
+  config is only created when missing, so user profiles survive re-runs.
 - Enables PipeWire, PipeWire-Pulse, and WirePlumber user units globally.
 - Creates `~/Pictures/Screenshots` for the screenshot bind.
 
@@ -279,10 +281,17 @@ keyboard or mouse with `bluetoothctl` inside foot. Audio: run `pavucontrol`,
 or use the volume keys managed by WirePlumber (already bound in the niri
 config). The `Paddlefish Audio` desktop entry is available from fuzzel.
 
-To arrange monitors, run `nwg-displays` from fuzzel or foot. Apply the layout;
-nwg-displays writes `~/.config/niri/monitor.kdl` and reloads niri. The copied
-niri config already contains the matching `include "monitor.kdl"` line. Run it
-inside niri, not over SSH or from a bare tty.
+To arrange monitors, run `wdisplays` from fuzzel or foot. It uses niri's
+`wlr-output-management-unstable-v1` support (version 4 in niri 26.04); changes
+are transient and are not written into `config.kdl`. `kanshi` is started by
+`spawn-at-startup` in the niri config and re-applies profiles automatically at
+startup and on hotplug. Its config is `~/.config/kanshi/config` — the shipped
+starter has no active profiles, so it changes nothing until you add one. Find
+output names with `niri msg outputs`. Run these tools inside niri, not over SSH
+or from a bare tty. With the single USB-C DP monitor this is optional: niri
+already picks the mode from the EDID.
+
+There is no `monitor.kdl` include and no `nwg-displays` profile directory.
 
 Display readiness:
 
@@ -303,6 +312,10 @@ once at boot and never fails the boot.
 niri --version
 niri validate --config ~/.config/niri/config.kdl
 ldd /usr/bin/niri | grep 'not found'
+command -v wdisplays kanshi
+dpkg-query -W -f='${Package} ${Version}\n' wdisplays kanshi
+pgrep -a kanshi
+ls /usr/local/bin/*displays* 2>/dev/null || true
 grep -F 'e7783067b8a74d191e9c86acf14d205057075e968084b0d9f9ab3f5eb17aa3c6' assets/metadata/uhid.SHA256SUMS
 systemctl status paddlefish-fan-profile.service
 cat /sys/class/thermal/thermal_zone*/trip_point_0_temp
@@ -379,12 +392,23 @@ Overlays did not apply: confirm a single `user_overlays=` line in
 rebooted after installing. A timestamped
 `/boot/armbianEnv.txt.before-paddlefish-*` backup is kept.
 
+`wdisplays` does not list outputs: it needs a compositor implementing
+`wlr-output-management-unstable-v1`; niri 26.04 supports version 4. Run it
+inside the niri session (not over SSH) and check `niri msg outputs`.
+
+`kanshi` changes nothing: the shipped `~/.config/kanshi/config` is a commented
+starter with no profiles, which is intentional. Add a `profile { ... }` block
+and either restart the niri session or run `pkill kanshi; kanshi &`. Check the
+niri session log if the `spawn-at-startup "/usr/bin/kanshi"` line failed to
+launch it.
+
 ## Uninstall
 
-The uninstall script removes installed files by default, including the
-source-installed `nwg-displays` files under `/usr/local`, the Perideck-derived
-files tracked by receipts, and the overlay names from `user_overlays=`. It
-keeps packages and user configuration unless asked otherwise.
+The uninstall script removes installed files by default, including leftover
+`nwg-displays` files from earlier installs under `/usr/local`, the
+Perideck-derived files tracked by receipts, and the overlay names from
+`user_overlays=`. It keeps packages and user configuration unless asked
+otherwise.
 
 ```sh
 sudo ./uninstall.sh --dry-run
@@ -394,10 +418,10 @@ sudo ./uninstall.sh --clean-temp
 sudo ./uninstall.sh --list-packages
 ```
 
-`--purge-configs` removes the copied niri, foot, fuzzel, GTK and WirePlumber
-configuration, plus `monitor.kdl` and `~/.config/nwg-displays`, from
-`/etc/skel` and the selected user's home. `--list-packages` only prints review
-hints; package removal is intentionally manual. APT holds created with
+`--purge-configs` removes the copied niri, foot, fuzzel, GTK, WirePlumber and
+kanshi configuration from `/etc/skel` and the selected user's home.
+`--list-packages` only prints review hints; package removal is intentionally
+manual. APT holds created with
 `PIN_KERNEL=1` are **not** undone by the uninstaller — use `apt-mark unhold`
 or `sudo armbian-config --cmd UPD001` yourself.
 

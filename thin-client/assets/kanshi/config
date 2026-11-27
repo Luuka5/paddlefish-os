@@ -1,0 +1,19 @@
+# kanshi output profiles for the Paddlefish thin client.
+# This starter config has no active profiles: kanshi touches no output until a
+# profile matches, which is safe for a single USB-C DisplayPort monitor.
+#
+# niri applies changes from kanshi transiently (they are not written into
+# config.kdl). Add profiles below to have them applied automatically at startup
+# and whenever a display is plugged in or removed, then restart the niri
+# session (or run: pkill kanshi; kanshi &).
+#
+# Find output names with: niri msg outputs
+#
+# profile {
+#     output DP-1 enable mode 1920x1080@60 position 0,0 scale 1
+# }
+#
+# profile {
+#     output eDP-1 disable
+#     output DP-1 enable mode 2560x1440@60 position 0,0 scale 1
+# }

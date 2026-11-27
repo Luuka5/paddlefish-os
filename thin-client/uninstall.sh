@@ -30,15 +30,15 @@ usage() {
     cat <<'EOF'
 Usage: sudo ./uninstall.sh [options]
 
-Removes files installed by thin-client/install.sh, including the
-source-installed nwg-displays files under /usr/local, the Perideck-derived
-hardware enablement files and their receipts. Packages and user configuration
-are kept unless explicitly requested.
+Removes files installed by thin-client/install.sh, including leftover
+nwg-displays files from earlier installs, the Perideck-derived hardware
+enablement files and their receipts. Packages and user configuration are kept
+unless explicitly requested.
 
 Options:
   --dry-run         Show what would be removed without changing anything
-  --purge-configs   Remove copied niri, foot, fuzzel, GTK and WirePlumber
-                    configs, monitor.kdl, and nwg-displays profiles
+  --purge-configs   Remove copied niri, foot, fuzzel, GTK, WirePlumber and
+                    kanshi configs
   --clean-temp      Remove leftover build and artifact directories
   --list-packages   Print package-review hints; does not remove packages
   --user USER       User whose niri service is stopped or whose configs are purged
@@ -279,23 +279,18 @@ remove_new_files() {
     remove_dir_if_empty "$OVERLAY_DIR"
 }
 
-remove_nwg_displays() {
+remove_stale_nwg_displays() {
     local path
 
     for path in \
-        /usr/local/bin/nwg-displays \
-        /usr/local/bin/nwg-displays-apply \
-        /usr/local/bin/nwg-displays-toggle-wallpapers \
-        /usr/local/share/applications/nwg-displays.desktop \
-        /usr/local/share/pixmaps/nwg-displays.svg \
-        /usr/local/share/licenses/nwg-displays \
-        /usr/local/share/doc/nwg-displays; do
-        remove_path "$path"
-    done
-
-    for path in \
-        /usr/local/lib/python*/dist-packages/nwg_displays* \
-        /usr/local/lib/python*/site-packages/nwg_displays*; do
+        /usr/local/bin/*displays* \
+        /usr/local/share/applications/*displays* \
+        /usr/local/share/pixmaps/*displays* \
+        /usr/local/share/licenses/*displays* \
+        /usr/local/share/doc/*displays* \
+        /usr/local/lib/python3*/dist-packages/*displays* \
+        /usr/local/lib/python3*/site-packages/*displays* \
+        "${STATE_DIR}"/nwg-displays-*; do
         remove_path "$path"
     done
 }
@@ -350,17 +345,14 @@ purge_configs() {
 
         for rel in \
             .config/niri/config.kdl \
-            .config/niri/monitor.kdl \
-            .config/niri/monitor.kdl.bak \
             .config/foot/foot.ini \
             .config/fuzzel/fuzzel.ini \
             .config/gtk-3.0/settings.ini \
             .config/gtk-4.0/settings.ini \
+            .config/kanshi/config \
             .config/wireplumber/wireplumber.conf.d/70-paddlefish-audio.conf; do
             remove_file "$root/$rel"
         done
-
-        remove_path "$root/.config/nwg-displays"
 
         for dir in \
             .config/niri \
@@ -368,6 +360,7 @@ purge_configs() {
             .config/fuzzel \
             .config/gtk-3.0 \
             .config/gtk-4.0 \
+            .config/kanshi \
             .config/wireplumber/wireplumber.conf.d \
             .config/wireplumber; do
             remove_dir_if_empty "$root/$dir"
@@ -382,12 +375,11 @@ purge_configs() {
 list_packages() {
     log "Packages are not removed automatically"
     cat <<'EOF'
-Review APT_PACKAGES, BUILD_PACKAGES, and NWG_BUILD_PACKAGES in
-thin-client/install.sh before removing anything, because some packages may be
-used by the rest of the system.
+Review APT_PACKAGES and BUILD_PACKAGES in thin-client/install.sh before
+removing anything, because some packages may be used by the rest of the system.
 
 Runtime packages most likely added by this installer:
-  foot fuzzel firefox-esr fonts-firacode fonts-dejavu-core fontconfig
+  foot fuzzel firefox-esr wdisplays kanshi fonts-firacode fonts-dejavu-core fontconfig
   libgl1-mesa-dri libegl1 libegl-mesa0 libgbm1 libxcb-dri2-0 libxcb-dri3-0
   libxcb-present0 libxcb-randr0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0
   libxcb1 libx11-xcb1 libxshmfence1 libdisplay-info2 libseat1 libinput10
@@ -395,11 +387,12 @@ Runtime packages most likely added by this installer:
   libcairo2 libpango-1.0-0 libglib2.0-0t64 libpipewire-0.3-0 libdbus-1-3
   libudev1 libdrm2 bluez network-manager wpasupplicant wireless-regdb
   polkitd libpam-systemd pipewire pipewire-pulse wireplumber curl kmod
-  xdg-desktop-portal xdg-desktop-portal-gtk python3 python3-gi
-  gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 python3-i3ipc
+  xdg-desktop-portal xdg-desktop-portal-gtk python3
 
-nwg-displays is installed from pinned source under /usr/local, not from APT.
-  Its files are removed by this script; build-only packages remain installed.
+wdisplays and kanshi are installed from Debian trixie APT, not from source.
+  They are kept by this script; remove them with apt if you no longer need them.
+
+Leftover nwg-displays files from earlier installs are removed by this script.
 
 The Perideck-derived artifacts (uhid.ko, DT overlays, fan profile, WirePlumber
   rule, display helper) are individual files tracked by receipts in
@@ -464,7 +457,7 @@ main() {
     fi
 
     remove_system_files
-    remove_nwg_displays
+    remove_stale_nwg_displays
     remove_new_files
     remove_state
 
