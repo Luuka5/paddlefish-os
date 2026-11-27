@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Kostiantyn Andriiuk <konstantin@andriyuk.com>
+# Adapted from Perideck integrations/audio/perideck-audio.desktop.
+[Desktop Entry]
+Type=Application
+Name=Paddlefish Audio
+Comment=Adjust speakers, microphone and application volume
+Exec=/usr/bin/env GSK_RENDERER=cairo /usr/bin/pavucontrol
+TryExec=/usr/bin/pavucontrol
+Icon=multimedia-volume-control
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+StartupNotify=true

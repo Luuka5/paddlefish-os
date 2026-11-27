@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# ---------------------------------------------------------------------------
+# Baked-in configuration. There are no command-line options: every choice is
+# fixed here. Edit the constants and re-run to change behaviour.
+# ---------------------------------------------------------------------------
 readonly NIRI_VERSION="26.04"
 readonly NIRI_TAG="v${NIRI_VERSION}"
 readonly NIRI_COMMIT="8ed0da44d974c32c6877d2f4630c314da0717ecb"
@@ -14,7 +18,39 @@ readonly NWG_DISPLAYS_VERSION="0.5.0"
 readonly NWG_DISPLAYS_URL="https://github.com/nwg-piotr/nwg-displays/archive/refs/tags/v${NWG_DISPLAYS_VERSION}.tar.gz"
 readonly NWG_DISPLAYS_SHA256="28dfe825e7a6a18df62d36aa1b6b7d232ab86b7f06f99994ad00c04e8b4ccfbc"
 
+# Perideck artifacts are fetched as pinned raw files, checksum-verified below.
+# No Perideck script is fetched at runtime: all copied scripts live in assets/.
+readonly PERIDECK_COMMIT="7b0f997163f26f87c0d7451225d1f3a03f8ae364"
+readonly PERIDECK_RAW="https://raw.githubusercontent.com/kotXio/Perideck/${PERIDECK_COMMIT}"
+readonly KERNEL="6.6.98-vendor-sun60iw2"
+readonly BOARD_MODEL="Orange Pi Zero 3W"
+# Informational only: Perideck's 26.8.3 build-reproducibility guard, not a
+# module-loadability test. A rolling 26.8.x image legitimately differs.
+readonly UHID_CONFIG_SHA256="2f703bb73b93c2600cfc62354ed7ce9588821d7d7c201b5dc11ef82f60cfd46f"
+
+# Optional hardware exceptions. No NVMe drive is installed on this board:
+# the overlays are copied into assets/ but never downloaded or enabled.
+readonly ENABLE_NVME=0
+# 1 = warn loudly and skip kernel-pinned hardware on a hard kernel mismatch
+#     (uname -r / board model). 0 = warn but still attempt it; the
+#     modinfo/modprobe guards in install_uhid() remain authoritative.
+readonly STRICT_KERNEL_CHECK=1
+# 1 = apt-mark hold the Armbian kernel/firmware packages to stop the pinned
+#     kernel from being upgraded by apt. 0 = leave apt state untouched.
+readonly PIN_KERNEL=0
+
+readonly UHID_ARTIFACT="binaries/uhid/${KERNEL}-arm64/uhid.ko"
+readonly UHID_SHA256="e7783067b8a74d191e9c86acf14d205057075e968084b0d9f9ab3f5eb17aa3c6"
+readonly USB_HOST_ARTIFACT="binaries/usb-host/${KERNEL}/perideck-usb0-host.dtbo"
+readonly USB_HOST_SHA256="e2aedd4da405220d49cf4e5b2b11488ab0393f66f9c9623d10084721b1c739f8"
+# Recorded for provenance only; used when ENABLE_NVME=1.
+readonly NVME_POWER_SHA256="0e7d69a725b06c10a0d32efd24962d03fd410aa5edb520aa4240c592d1bc9cd5"
+readonly NVME_GEN2_SHA256="ea695a74c405d4cae78c2b9a9492409e48bbde39d63f92613d54eae400f52410"
+readonly NVME_GEN1_SHA256="595bb21979c9e488ebc34814fa32f0d3b02530b502d4ee8f1797a0ea3cd21448"
+
 readonly STATE_DIR="/var/lib/paddlefish-thin-client"
+readonly ARMBIAN_ENV="/boot/armbianEnv.txt"
+readonly OVERLAY_DIR="/boot/overlay-user"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 
@@ -22,6 +58,8 @@ readonly APT_PACKAGES=(
     ca-certificates
     openssh-client
     procps
+    curl
+    kmod
     foot
     fuzzel
     firefox-esr
@@ -113,6 +151,17 @@ export RUSTUP_HOME="/usr/local/rustup"
 export CARGO_HOME="/usr/local/cargo"
 export PATH="${CARGO_HOME}/bin:${PATH}"
 
+HARDWARE_OK=1
+MISMATCH_REASONS=()
+CONFIG_HASH_DIFFERS=0
+PINNED_PACKAGES=()
+ARTIFACT_DIR=""
+BUILD_DIR=""
+NWG_BUILD_DIR=""
+TARGET_USER=""
+TARGET_HOME=""
+TARGET_GROUP=""
+
 log() {
     printf '==> %s\n' "$*"
 }
@@ -127,12 +176,9 @@ die() {
 }
 
 cleanup() {
-    if [[ -n "${BUILD_DIR:-}" ]]; then
-        rm -rf "$BUILD_DIR"
-    fi
-    if [[ -n "${NWG_BUILD_DIR:-}" ]]; then
-        rm -rf "$NWG_BUILD_DIR"
-    fi
+    [[ -z "${BUILD_DIR}" ]] || rm -rf -- "$BUILD_DIR"
+    [[ -z "${NWG_BUILD_DIR}" ]] || rm -rf -- "$NWG_BUILD_DIR"
+    [[ -z "${ARTIFACT_DIR}" ]] || rm -rf -- "$ARTIFACT_DIR"
 }
 
 trap cleanup EXIT
@@ -152,21 +198,112 @@ require_armbian() {
     [[ -r /etc/armbian-release ]] || die "this installer expects an Armbian image (/etc/armbian-release is missing)"
 }
 
-warn_platform() {
+warn_kernel_mismatch() {
+    warn "===================================================================="
+    warn " KERNEL MISMATCH - optional hardware enablement is affected"
+    warn "===================================================================="
+    local reason
+    for reason in "${MISMATCH_REASONS[@]}"; do
+        warn "  - ${reason}"
+    done
+    warn "Perideck's uhid.ko / DT overlays / fan profile target Armbian 26.8.3"
+    warn "with kernel ${KERNEL}. This branch targets the rolling 26.8.x image."
+    warn "No mismatched module will be force-loaded. The niri/foot/fuzzel/"
+    warn "firefox-esr base install will continue. See README.md (Kernel mismatch)."
+    warn "===================================================================="
+}
+
+warn_config_hash() {
+    warn "CONFIG HASH DIFFERS (informational, non-blocking):"
+    warn "  /boot/config-$(uname -r) does not match Perideck's pinned 26.8.3 config ${UHID_CONFIG_SHA256}."
+    warn "  Expected on rolling 26.8.x. Module ABI is checked by modinfo/modprobe in install_uhid()."
+}
+
+check_platform() {
     # shellcheck disable=SC1091
     . /etc/os-release
     if [[ "${ID:-}" != "debian" || "${VERSION_CODENAME:-}" != "trixie" ]]; then
         warn "tested with Armbian Debian 13 (trixie); continuing on ${PRETTY_NAME:-unknown}"
     fi
 
-    case "$(uname -r)" in
-        *sun60iw2*) ;;
-        *) warn "kernel does not look like the Zero 3W vendor kernel: $(uname -r)" ;;
-    esac
+    local model=""
+    if [[ -r /proc/device-tree/model ]]; then
+        model="$(tr -d '\0' < /proc/device-tree/model)"
+    fi
+    if [[ -n "$model" && "$model" != "$BOARD_MODEL" ]]; then
+        die "this installer targets ${BOARD_MODEL}; found ${model}"
+    fi
+
+    local running
+    running="$(uname -r)"
+    if [[ "$running" != "$KERNEL" ]]; then
+        MISMATCH_REASONS+=("running kernel ${running} does not match the pinned ${KERNEL}")
+    fi
+
+    local config
+    config="$(find /boot -maxdepth 1 -name "config-${running}" -print -quit 2>/dev/null || true)"
+    if [[ -z "$config" ]]; then
+        warn "no /boot/config-${running} found; cannot compare with the pinned 26.8.3 kernel config"
+    else
+        local actual
+        actual="$(sha256sum "$config" | awk '{print $1}')"
+        if [[ "$actual" != "$UHID_CONFIG_SHA256" ]]; then
+            CONFIG_HASH_DIFFERS=1
+            warn_config_hash
+            warn "  current: ${actual}"
+        fi
+    fi
+
+    if ((${#MISMATCH_REASONS[@]})); then
+        warn_kernel_mismatch
+        if (( STRICT_KERNEL_CHECK )); then
+            HARDWARE_OK=0
+            warn "STRICT_KERNEL_CHECK=1: skipping kernel-pinned hardware enablement (fan, UHID, overlays)."
+        else
+            warn "STRICT_KERNEL_CHECK=0: continuing anyway; modinfo/modprobe guards are authoritative"
+        fi
+    fi
 }
 
 apt_update() {
     apt-get update
+}
+
+pin_kernel_packages() {
+    (( PIN_KERNEL )) || return 0
+
+    log "Pinning Armbian kernel/firmware packages (PIN_KERNEL=1)"
+    local pattern pkg held
+    for pattern in \
+        'linux-image-*' \
+        'linux-dtb-*' \
+        'linux-headers-*' \
+        'linux-u-boot-*' \
+        'armbian-bsp*' \
+        'armbian-firmware' \
+        'armbian-firmware-full'; do
+        while IFS= read -r pkg; do
+            [[ -n "$pkg" ]] || continue
+            case " ${PINNED_PACKAGES[*]} " in
+                *" ${pkg} "*) ;;
+                *) PINNED_PACKAGES+=("$pkg") ;;
+            esac
+        done < <(dpkg-query -W -f='${Package}\n' "$pattern" 2>/dev/null || true)
+    done
+
+    if ((${#PINNED_PACKAGES[@]} == 0)); then
+        warn "no kernel/firmware packages found to hold"
+        return 0
+    fi
+
+    apt-mark hold "${PINNED_PACKAGES[@]}"
+    held="$(apt-mark showhold)"
+    for pkg in "${PINNED_PACKAGES[@]}"; do
+        [[ "$held" == *"$pkg"* ]] || warn "package was not held: $pkg"
+    done
+    printf '%s\n' "$held" > "${STATE_DIR}/held-packages"
+    log "Held ${#PINNED_PACKAGES[@]} package(s); list in ${STATE_DIR}/held-packages"
+    log "To undo: apt-mark unhold <pkg> or sudo armbian-config --cmd UPD001"
 }
 
 install_runtime_packages() {
@@ -482,11 +619,281 @@ install_configs() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# Copied Perideck safety patterns: symlink/ownership guards and receipts.
+# ---------------------------------------------------------------------------
+
+safe_parent() {
+    local path="$1"
+    local parent
+    parent="$(dirname -- "$path")"
+    while [[ "$parent" != "/" && "$parent" != "." ]]; do
+        if [[ -L "$parent" ]]; then
+            die "refusing symlinked system directory: $parent"
+        fi
+        if [[ -e "$parent" ]]; then
+            [[ "$(stat -c '%u' -- "$parent")" == "0" ]] || die "system path not root-owned: $parent"
+            local mode
+            mode="$(stat -c '%a' -- "$parent")"
+            (( (8#${mode} & 8#022) == 0 )) || die "system path is group/world writable: $parent"
+        fi
+        parent="$(dirname -- "$parent")"
+    done
+}
+
+write_receipt() {
+    local name="$1"
+    shift
+    local receipt="${STATE_DIR}/receipt-${name}"
+    local path sum mode
+    : > "$receipt"
+    for path in "$@"; do
+        [[ -e "$path" ]] || continue
+        sum="$(sha256sum -- "$path" | awk '{print $1}')"
+        mode="$(stat -c '%a' -- "$path")"
+        printf '%s  %s  %s\n' "$sum" "$mode" "$path" >> "$receipt"
+    done
+    chmod 0600 "$receipt"
+}
+
+backup_file() {
+    local path="$1"
+    [[ -f "$path" ]] || return 0
+    local pointer backup=""
+    pointer="${STATE_DIR}/backup-$(basename -- "$path")"
+    if [[ -f "$pointer" ]]; then
+        IFS= read -r backup < "$pointer" || true
+        if [[ -n "$backup" && -f "$backup" ]]; then
+            log "Reusing existing backup ${backup}"
+            return 0
+        fi
+    fi
+    backup="${path}.before-paddlefish-$(date +%Y%m%d%H%M%S)"
+    cp -a -- "$path" "$backup"
+    printf '%s\n' "$backup" > "$pointer"
+    log "Backed up ${path} -> ${backup}"
+}
+
+merge_user_overlays() {
+    local -a names=("$@")
+    local value="" line found=0 name tmp
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == user_overlays=* ]]; then
+            value="${line#user_overlays=}"
+            found=1
+        fi
+    done < "$ARMBIAN_ENV"
+
+    for name in "${names[@]}"; do
+        case " ${value} " in
+            *" ${name} "*) ;;
+            *) value="${value:+${value} }${name}" ;;
+        esac
+    done
+
+    tmp="${ARTIFACT_DIR}/armbianEnv.txt.new"
+    : > "$tmp"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == user_overlays=* ]]; then
+            printf 'user_overlays=%s\n' "$value" >> "$tmp"
+        else
+            printf '%s\n' "$line" >> "$tmp"
+        fi
+    done < "$ARMBIAN_ENV"
+    (( found )) || printf 'user_overlays=%s\n' "$value" >> "$tmp"
+    install -m 0644 "$tmp" "$ARMBIAN_ENV"
+    log "user_overlays=${value}"
+}
+
+download_artifact() {
+    local rel="$1"
+    local expected="$2"
+    local dest="$3"
+    log "Fetching ${rel}"
+    download "${PERIDECK_RAW}/${rel}" "$dest"
+    verify_sha256 "$dest" "$expected"
+}
+
+download_artifacts() {
+    log "Downloading pinned Perideck artifacts (commit ${PERIDECK_COMMIT:0:12})"
+    download_artifact "$UHID_ARTIFACT" "$UHID_SHA256" "${ARTIFACT_DIR}/uhid.ko"
+    download_artifact "$USB_HOST_ARTIFACT" "$USB_HOST_SHA256" "${ARTIFACT_DIR}/perideck-usb0-host.dtbo"
+    if (( ENABLE_NVME )); then
+        download_artifact "binaries/nvme/${KERNEL}/perideck-pcie-power.dtbo" "$NVME_POWER_SHA256" "${ARTIFACT_DIR}/perideck-pcie-power.dtbo"
+        download_artifact "binaries/nvme/${KERNEL}/perideck-pcie-gen2.dtbo" "$NVME_GEN2_SHA256" "${ARTIFACT_DIR}/perideck-pcie-gen2.dtbo"
+        download_artifact "binaries/nvme/${KERNEL}/perideck-pcie-gen1.dtbo" "$NVME_GEN1_SHA256" "${ARTIFACT_DIR}/perideck-pcie-gen1.dtbo"
+    fi
+}
+
+install_fan() {
+    log "Installing the 50 C fan profile"
+    local script="/usr/local/lib/paddlefish/fan/fan_profile.py"
+    local unit="/etc/systemd/system/paddlefish-fan-profile.service"
+    safe_parent "$script"
+    safe_parent "$unit"
+    install -D -m 0644 "${SCRIPT_DIR}/assets/bin/fan_profile.py" "$script"
+    install -D -m 0644 "${SCRIPT_DIR}/assets/systemd/paddlefish-fan-profile.service" "$unit"
+    systemctl daemon-reload
+    systemctl enable --now paddlefish-fan-profile.service || warn "fan profile service activation failed; check systemctl status"
+    write_receipt fan "$script" "$unit"
+}
+
+install_uhid() {
+    log "Installing the UHID module for Bluetooth LE mice"
+    if [[ -e /dev/uhid ]]; then
+        warn "UHID is already active (/dev/uhid exists); keeping it"
+        return 0
+    fi
+    local existing
+    existing="$(modinfo -n uhid 2>/dev/null || true)"
+    if [[ -n "$existing" && "$existing" != *"updates/paddlefish/uhid.ko" ]]; then
+        warn "an existing uhid module is present (${existing}); keeping it"
+        return 0
+    fi
+
+    local ko="${ARTIFACT_DIR}/uhid.ko"
+    local vermagic
+    vermagic="$(modinfo -F vermagic "$ko" 2>/dev/null || true)"
+    [[ "$vermagic" == *"$KERNEL"* ]] || die "downloaded uhid.ko vermagic does not match ${KERNEL}: ${vermagic:-unknown}"
+
+    local dest conf
+    dest="/lib/modules/$(uname -r)/updates/paddlefish/uhid.ko"
+    conf="/etc/modules-load.d/paddlefish-uhid.conf"
+    safe_parent "$dest"
+    safe_parent "$conf"
+    install -D -m 0644 "$ko" "$dest"
+    install -D -m 0644 "${SCRIPT_DIR}/assets/modules-load.d/paddlefish-uhid.conf" "$conf"
+    depmod -a "$(uname -r)"
+
+    local resolved
+    resolved="$(modinfo -n uhid 2>/dev/null || true)"
+    [[ "$resolved" == "$dest" ]] || die "uhid did not resolve to the installed module (got ${resolved:-none})"
+    modprobe -n -b -v uhid >/dev/null 2>&1 || die "modprobe plan check failed for uhid"
+    modprobe uhid 2>/dev/null || warn "could not load uhid now; it will load at the next boot"
+
+    write_receipt uhid "$dest" "$conf"
+    log "Installed uhid.ko from the pinned Perideck artifact"
+}
+
+install_usb_host_overlay() {
+    log "Installing the USB-C power-port host overlay"
+    [[ -f "$ARMBIAN_ENV" ]] || die "Armbian boot configuration ${ARMBIAN_ENV} is missing"
+    local dtbo="${OVERLAY_DIR}/perideck-usb0-host.dtbo"
+    safe_parent "$dtbo"
+    install -d -m 0755 "$OVERLAY_DIR"
+    install -m 0644 "${ARTIFACT_DIR}/perideck-usb0-host.dtbo" "$dtbo"
+    backup_file "$ARMBIAN_ENV"
+    merge_user_overlays perideck-usb0-host
+    write_receipt usb-host "$dtbo"
+}
+
+install_nvme_overlays() {
+    if (( ! ENABLE_NVME )); then
+        log "NVMe overlays disabled (ENABLE_NVME=0); see README.md -> Optional hardware exceptions"
+        return 0
+    fi
+
+    log "Installing NVMe/PCIe overlays"
+    [[ -f "$ARMBIAN_ENV" ]] || die "Armbian boot configuration ${ARMBIAN_ENV} is missing"
+    local name
+    local -a paths=()
+    for name in perideck-pcie-power perideck-pcie-gen2 perideck-pcie-gen1; do
+        local dtbo="${OVERLAY_DIR}/${name}.dtbo"
+        safe_parent "$dtbo"
+        install -m 0644 "${ARTIFACT_DIR}/${name}.dtbo" "$dtbo"
+        paths+=("$dtbo")
+    done
+    backup_file "$ARMBIAN_ENV"
+    merge_user_overlays perideck-pcie-power perideck-pcie-gen2
+    write_receipt nvme "${paths[@]}"
+}
+
+install_audio() {
+    log "Installing WirePlumber audio rules and the mixer entry"
+    local conf="${SCRIPT_DIR}/assets/wireplumber/70-paddlefish-audio.conf"
+    local desktop="${SCRIPT_DIR}/assets/desktop/paddlefish-audio.desktop"
+    local system_conf="/etc/wireplumber/wireplumber.conf.d/70-paddlefish-audio.conf"
+    local skel_conf="/etc/skel/.config/wireplumber/wireplumber.conf.d/70-paddlefish-audio.conf"
+    local app_desktop="/usr/local/share/applications/paddlefish-audio.desktop"
+
+    install -D -m 0644 "$conf" "$system_conf"
+    install -D -m 0644 "$conf" "$skel_conf"
+    install -D -m 0644 "$desktop" "$app_desktop"
+
+    local -a paths=("$system_conf" "$skel_conf" "$app_desktop")
+    if [[ -n "${TARGET_USER}" && -n "${TARGET_HOME}" && -d "${TARGET_HOME}" ]]; then
+        local user_conf="${TARGET_HOME}/.config/wireplumber/wireplumber.conf.d/70-paddlefish-audio.conf"
+        install -D -m 0644 -o "$TARGET_USER" -g "$TARGET_GROUP" "$conf" "$user_conf"
+        paths+=("$user_conf")
+    fi
+    write_receipt audio "${paths[@]}"
+}
+
+install_display_helper() {
+    log "Installing the generic USB-C DP readiness helper"
+    local bin="/usr/local/bin/paddlefish-display"
+    local unit="/etc/systemd/system/paddlefish-display.service"
+    safe_parent "$bin"
+    safe_parent "$unit"
+    install -D -m 0755 "${SCRIPT_DIR}/assets/bin/display.py" "$bin"
+    install -D -m 0644 "${SCRIPT_DIR}/assets/systemd/paddlefish-display.service" "$unit"
+    systemctl daemon-reload
+    systemctl enable paddlefish-display.service
+    write_receipt display "$bin" "$unit"
+}
+
+install_session_integrations() {
+    install_audio
+    install_display_helper
+}
+
+install_hardware() {
+    if (( ! HARDWARE_OK )); then
+        warn "Skipping kernel-pinned hardware enablement (fan, UHID, USB-C host overlay, NVMe)."
+        return 0
+    fi
+
+    ARTIFACT_DIR="$(mktemp -d /var/tmp/paddlefish-artifacts.XXXXXX)"
+    download_artifacts
+    install_fan
+    install_uhid
+    install_usb_host_overlay
+    install_nvme_overlays
+}
+
+final_summary() {
+    log "Done"
+    if (( ! HARDWARE_OK )); then
+        warn "------------------------------------------------------------"
+        warn " KERNEL MISMATCH: kernel-pinned hardware enablement was SKIPPED."
+        warn " See README.md -> Kernel mismatch for details and how to proceed."
+        warn "------------------------------------------------------------"
+    fi
+    if (( CONFIG_HASH_DIFFERS )); then
+        warn "Config hash differs from Perideck's 26.8.3 build (expected on rolling 26.8.x); hardware was not skipped for this."
+    fi
+    if (( PIN_KERNEL )); then
+        log "PIN_KERNEL=1: ${#PINNED_PACKAGES[@]} kernel/firmware package(s) held; see ${STATE_DIR}/held-packages."
+    fi
+    (( ENABLE_NVME )) || log "NVMe overlays were not enabled (ENABLE_NVME=0; no NVMe on this board)."
+    log "Network configuration was left untouched."
+    log "Connect the USB-C monitor before rebooting, then log in on tty1."
+    log "Start niri manually with: niri"
+    log "Use Super+T for foot, Super+D for fuzzel, Super+E for firefox."
+    log "Run nwg-displays from fuzzel to arrange monitors."
+    log "Run 'paddlefish-display status' to check USB-C DP readiness."
+}
+
 main() {
+    [[ $# -eq 0 ]] || {
+        printf 'usage: sudo ./install.sh (no options; all choices are baked in)\n' >&2
+        exit 2
+    }
+
     require_root
     require_arm64
     require_armbian
-    warn_platform
+    check_platform
 
     install -d -m 0755 "$STATE_DIR"
 
@@ -500,6 +907,7 @@ main() {
     fi
 
     apt_update
+    pin_kernel_packages
     install_runtime_packages
     enable_user_services
     enable_bluetooth
@@ -508,13 +916,9 @@ main() {
     verify_runtime_dependencies
     validate_config
     install_configs
-
-    log "Done"
-    log "Network configuration was left untouched."
-    log "Connect the USB-C monitor before rebooting, then log in on tty1."
-    log "Start niri manually with: niri"
-    log "Use Super+T for foot and Super+D for fuzzel."
-    log "Run nwg-displays from fuzzel to arrange monitors."
+    install_session_integrations
+    install_hardware
+    final_summary
 }
 
 main "$@"

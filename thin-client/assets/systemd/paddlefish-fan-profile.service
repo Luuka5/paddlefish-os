@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Kostiantyn Andriiuk <konstantin@andriyuk.com>
+[Unit]
+Description=Paddlefish 50 C CPU fan threshold
+After=systemd-modules-load.service
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /usr/local/lib/paddlefish/fan/fan_profile.py --apply --wait 25
+RemainAfterExit=yes
+TimeoutStartSec=35
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

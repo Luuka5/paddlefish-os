@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kostiantyn Andriiuk <konstantin@andriyuk.com>
+// Source: https://github.com/kotXio/Perideck
+
+/dts-v1/;
+/plugin/;
+
+/ {
+    fragment@0 {
+        target-path = "/soc@3000000/usbc0@10";
+        __overlay__ {
+            usb_port_type = <1>;
+        };
+    };
+};

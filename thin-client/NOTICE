@@ -1,0 +1,81 @@
+Paddlefish thin client - third-party notices
+============================================
+
+This directory contains reviewed copies of material from two sources. The
+copies are not fetched from those repositories at runtime except for the
+checksum-pinned binary artifacts listed in PROVENANCE.md.
+
+Paddlefish OS
+-------------
+The desktop configuration in config/ is copied from Paddlefish OS main at
+commit 6a9f6cd7 ("Add ps"). It remains part of this repository.
+
+Perideck
+--------
+Source: https://github.com/kotXio/Perideck
+Commit: 7b0f997163f26f87c0d7451225d1f3a03f8ae364
+Copyright 2026 Kostiantyn Andriiuk <konstantin@andriyuk.com>
+
+Perideck's original code and code examples are licensed under the Apache
+License, Version 2.0 (LICENSES/Apache-2.0.txt). Original documentation is
+licensed under Creative Commons Attribution 4.0 International
+(LICENSES/CC-BY-4.0.txt); the README.md sections derived from Perideck's
+README.md and docs/*.md are attributed here.
+
+Copied under Apache-2.0:
+  - assets/bin/fan_profile.py (fan profile; integrations/fan/fan_profile.py)
+  - assets/systemd/paddlefish-fan-profile.service (adapted from
+    integrations/fan/perideck-fan-profile.service)
+  - assets/modules-load.d/paddlefish-uhid.conf (adapted from the UHID
+    installer's autoload content)
+  - assets/wireplumber/70-paddlefish-audio.conf (adapted from
+    integrations/audio/70-perideck-xreal.conf)
+  - assets/desktop/paddlefish-audio.desktop (adapted from
+    integrations/audio/perideck-audio.desktop)
+  - assets/dts/*.dts (USB host and PCIe overlays, from integrations/usb-host
+    and integrations/nvme; "No kernel driver code is included" - they
+    configure the existing vendor driver)
+  - assets/metadata/* (SHA256SUMS and build.json from binaries/)
+  - The receipt, symlink/ownership guard, checksum-gate and backup patterns
+    reimplemented in install.sh / uninstall.sh were inspired by
+    integrations/managed_files.py and the Perideck installers.
+
+The USB host and PCIe overlay configuration is Apache-2.0 by Kostiantyn
+Andriiuk. Radxa's A733 guide and Armbian's overlay mechanism are credited in
+Perideck's docs/credits.md. No kernel driver code is included in the DTS files.
+
+MIT (Aric Showalter)
+--------------------
+assets/bin/display.py is derived from Perideck's
+integrations/xreal/lib/controller.py, which carries
+SPDX-License-Identifier: Apache-2.0 AND MIT because its DE-0 bootstrap was
+adapted from glasses-dp-prepare.sh by Aric Showalter, copyright (c) 2026,
+MIT licensed. The DE-0 bootstrap itself was NOT ported; the derived helper
+retains the MIT notice. The original notice is retained in
+LICENSES/MIT-Aric-Showalter.txt.
+Source: https://github.com/aricshow/orangepi-zero3w-armbian-cyberdeck-mods
+
+GPL-2.0 (UHID module)
+---------------------
+The downloaded binaries/uhid/6.6.98-vendor-sun60iw2-arm64/uhid.ko is
+Perideck's compilation of unchanged upstream UHID driver source, Copyright
+(c) 2012 David Herrmann, GPL-2.0-or-later, with Linux contributors. Only
+debug data is removed. It is fetched at install time from the pinned commit;
+it is not redistributed in this directory. The GPL text is retained in
+LICENSES/GPL-2.0.txt. Source revision
+2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f:
+https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/drivers/hid/uhid.c
+Compilation and independent Apache-2.0 packaging (Perideck): Kostiantyn
+Andriiuk.
+
+Not included
+------------
+PowerVR (GPL v2 kernel module + Imagination firmware/libraries), the
+Chromium VA bridge (LGPL-2.1-or-later), the Cedar runtime, UxPlay/AirPlay,
+Xfce panel helpers and the gpu-telemetry collector are NOT copied into this
+repository. Vendor binaries and firmware are not redistributed here.
+
+System dependencies (foot, fuzzel, firefox-esr, niri, PipeWire, WirePlumber,
+pavucontrol, bluez, NetworkManager, kernel, device-tree compiler outputs,
+etc.) are installed by the system package manager and keep their own
+licenses; their source and binaries are not redistributed in this directory.
