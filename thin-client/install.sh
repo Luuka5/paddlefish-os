@@ -142,6 +142,7 @@ HARDWARE_OK=1
 MISMATCH_REASONS=()
 CONFIG_HASH_DIFFERS=0
 PINNED_PACKAGES=()
+declare -A PERMISSIVE_DIRS=()
 ARTIFACT_DIR=""
 BUILD_DIR=""
 TARGET_USER=""
@@ -612,6 +613,14 @@ safe_parent() {
         parent="$(dirname -- "$parent")"
     done
 
+    if [[ "$parent" != "/" && -e "$parent" && ! -L "$parent" ]]; then
+        [[ "$(stat -c '%u' -- "$parent")" == "0" ]] || die "system path not root-owned: $parent"
+        mode="$(stat -c '%a' -- "$parent")"
+        if (( (8#${mode} & 8#022) != 0 )); then
+            PERMISSIVE_DIRS["$parent"]="$mode"
+        fi
+    fi
+
     if [[ -n "$nearest" ]]; then
         mode="$(stat -c '%a' -- "$nearest")"
         (( (8#${mode} & 8#022) == 0 )) || die "system path is group/world writable: $nearest"
@@ -840,6 +849,13 @@ install_hardware() {
 
 final_summary() {
     log "Done"
+    local dir mode
+    if ((${#PERMISSIVE_DIRS[@]})); then
+        for dir in "${!PERMISSIVE_DIRS[@]}"; do
+            mode="${PERMISSIVE_DIRS[$dir]}"
+            warn "OS-level directory ${dir} is group/world writable (${mode}); installer only validates directories it writes into, continuing"
+        done
+    fi
     if (( ! HARDWARE_OK )); then
         warn "------------------------------------------------------------"
         warn " KERNEL MISMATCH: kernel-pinned hardware enablement was SKIPPED."
