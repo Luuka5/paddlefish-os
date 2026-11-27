@@ -39,8 +39,29 @@ sudo podman run --rm --privileged --pid=host --ipc=host \
     --target-imgref ghcr.io/luuka5/paddlefish-os-<variant>:latest /dev/sdX
 ```
 
-`/dev/sdX` is erased and replaced. On the new system, log in and create your
-user account.
+`/dev/sdX` is erased and replaced. On first boot the system prompts for a
+username and either a password or an SSH public key. A password enables console
+login and password-based `sudo`; without one, the account uses the SSH key and
+passwordless `sudo`.
+
+For headless installs that need SSH before firstboot, bind-mount a key and add
+`--root-ssh-authorized-keys`:
+
+```sh
+sudo podman run --rm --privileged --pid=host --ipc=host \
+    -v /var/lib/containers:/var/lib/containers \
+    -v /dev:/dev \
+    -v "$PWD/authorized_keys:/run/authorized_keys:ro" \
+    ghcr.io/luuka5/paddlefish-os-<variant>:latest \
+    bootc install to-disk --wipe \
+    --root-ssh-authorized-keys /run/authorized_keys \
+    --target-imgref ghcr.io/luuka5/paddlefish-os-<variant>:latest /dev/sdX
+```
+
+The flag is root-only and does not create the normal user.
+
+The `server` variant runs `sshd` with key-only authentication. Provide an SSH
+key during firstboot or provisioning; a password-only account is console-only.
 
 ### Switch an existing bootc system (`bootc switch`)
 
@@ -74,8 +95,8 @@ New accounts use the shell configured as the image default.
 
 The desktop variants ship PipeWire (audio, `pavucontrol`) plus the gnome
 portal backend, so screen sharing and portal-based screenshots work out of the
-box. If your account predates this setup, run `systemctl --user preset-all`
-once to enable the PipeWire user units.
+box. The PipeWire, mako, and shikane user units are enabled automatically on
+first login.
 
 The Warehouse Flatpak is installed on first boot via `flatpak preinstall`.
 That boot needs network once; if it was offline, run

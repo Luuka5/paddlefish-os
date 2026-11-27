@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply Paddlefish user presets
+ConditionPathExists=!%h/.local/state/paddlefish/user-presets.done
+Before=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/paddlefish/first-login.sh
+
+[Install]
+WantedBy=default.target
