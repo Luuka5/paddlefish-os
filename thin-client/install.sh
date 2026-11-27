@@ -93,6 +93,10 @@ readonly APT_PACKAGES=(
     libudev1
     libdrm2
     bluez
+    blueman
+    lxpolkit
+    mako-notifier
+    libspa-0.2-bluetooth
     network-manager
     wpasupplicant
     wireless-regdb
@@ -105,6 +109,9 @@ readonly APT_PACKAGES=(
     dbus-user-session
     xdg-desktop-portal-gtk
     adwaita-icon-theme
+    librsvg2-common
+    libgtk-3-bin
+    at-spi2-core
     python3
 )
 
@@ -482,6 +489,15 @@ verify_runtime_dependencies() {
         missing=1
     done < <(ldd /usr/bin/niri 2>/dev/null | awk '/not found/ { print $1 }')
 
+    local pkg
+    for pkg in librsvg2-common at-spi2-core libspa-0.2-bluetooth blueman mako-notifier; do
+        if ! dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
+            warn "missing runtime package: $pkg"
+            missing_packages["$pkg"]=1
+            missing=1
+        fi
+    done
+
     if (( missing )); then
         if ((${#missing_packages[@]})); then
             warn "install these packages: ${!missing_packages[*]}"
@@ -691,6 +707,12 @@ merge_user_overlays() {
     log "user_overlays=${value}"
 }
 
+ensure_artifact_dir() {
+    if [[ -z "${ARTIFACT_DIR}" ]]; then
+        ARTIFACT_DIR="$(mktemp -d /var/tmp/paddlefish-artifacts.XXXXXX)"
+    fi
+}
+
 download_artifact() {
     local rel="$1"
     local expected="$2"
@@ -701,8 +723,13 @@ download_artifact() {
 }
 
 download_artifacts() {
+    ensure_artifact_dir
     log "Downloading pinned Perideck artifacts (commit ${PERIDECK_COMMIT:0:12})"
-    download_artifact "$UHID_ARTIFACT" "$UHID_SHA256" "${ARTIFACT_DIR}/uhid.ko"
+    if [[ -f "${ARTIFACT_DIR}/uhid.ko" ]]; then
+        verify_sha256 "${ARTIFACT_DIR}/uhid.ko" "$UHID_SHA256"
+    else
+        download_artifact "$UHID_ARTIFACT" "$UHID_SHA256" "${ARTIFACT_DIR}/uhid.ko"
+    fi
     download_artifact "$USB_HOST_ARTIFACT" "$USB_HOST_SHA256" "${ARTIFACT_DIR}/perideck-usb0-host.dtbo"
     if (( ENABLE_NVME )); then
         download_artifact "binaries/nvme/${KERNEL}/perideck-pcie-power.dtbo" "$NVME_POWER_SHA256" "${ARTIFACT_DIR}/perideck-pcie-power.dtbo"
@@ -725,30 +752,58 @@ install_fan() {
 }
 
 install_uhid() {
-    log "Installing the UHID module for Bluetooth LE mice"
-    if [[ -e /dev/uhid ]]; then
-        warn "UHID is already active (/dev/uhid exists); keeping it"
-        return 0
-    fi
+    log "Ensuring UHID support for Bluetooth HID devices"
+    local conf="/etc/modules-load.d/paddlefish-uhid.conf"
+    local dest
+    dest="/lib/modules/$(uname -r)/updates/paddlefish/uhid.ko"
+    local autoload="${SCRIPT_DIR}/assets/modules-load.d/paddlefish-uhid.conf"
     local existing
     existing="$(modinfo -n uhid 2>/dev/null || true)"
-    if [[ -n "$existing" && "$existing" != *"updates/paddlefish/uhid.ko" ]]; then
-        warn "an existing uhid module is present (${existing}); keeping it"
+
+    safe_parent "$conf"
+
+    if [[ -e /dev/uhid ]]; then
+        log "UHID is already active (/dev/uhid exists); keeping it"
+        install -D -m 0644 "$autoload" "$conf"
+        write_receipt uhid "$conf"
         return 0
     fi
 
+    if [[ -n "$existing" && "$existing" != "$dest" ]]; then
+        log "Using the existing uhid module (${existing})"
+        install -D -m 0644 "$autoload" "$conf"
+        modprobe uhid 2>/dev/null || warn "could not load uhid now; it will load at the next boot"
+        write_receipt uhid "$conf"
+        return 0
+    fi
+
+    if [[ "$existing" == "$dest" && -f "$dest" ]]; then
+        install -D -m 0644 "$autoload" "$conf"
+        modprobe uhid 2>/dev/null || warn "could not load uhid now; it will load at the next boot"
+        write_receipt uhid "$dest" "$conf"
+        return 0
+    fi
+
+    if (( ! HARDWARE_OK )); then
+        warn "no uhid module in the running kernel and kernel-pinned hardware was skipped; Bluetooth HID/HoG devices may not work"
+        return 0
+    fi
+
+    ensure_artifact_dir
     local ko="${ARTIFACT_DIR}/uhid.ko"
+    if [[ -f "$ko" ]]; then
+        verify_sha256 "$ko" "$UHID_SHA256"
+    else
+        download_artifact "$UHID_ARTIFACT" "$UHID_SHA256" "$ko"
+    fi
+
     local vermagic
     vermagic="$(modinfo -F vermagic "$ko" 2>/dev/null || true)"
     [[ "$vermagic" == *"$KERNEL"* ]] || die "downloaded uhid.ko vermagic does not match ${KERNEL}: ${vermagic:-unknown}"
 
-    local dest conf
-    dest="/lib/modules/$(uname -r)/updates/paddlefish/uhid.ko"
-    conf="/etc/modules-load.d/paddlefish-uhid.conf"
     safe_parent "$dest"
-    safe_parent "$conf"
     install -D -m 0644 "$ko" "$dest"
-    install -D -m 0644 "${SCRIPT_DIR}/assets/modules-load.d/paddlefish-uhid.conf" "$conf"
+    install -D -m 0644 "$autoload" "$conf"
     depmod -a "$(uname -r)"
 
     local resolved
@@ -815,6 +870,15 @@ install_audio() {
     write_receipt audio "${paths[@]}"
 }
 
+install_bluetooth_config() {
+    log "Installing the Bluetooth input configuration"
+    local conf="/etc/bluetooth/input.conf"
+    safe_parent "$conf"
+    backup_file "$conf"
+    install -D -m 0644 "${SCRIPT_DIR}/assets/bluetooth/input.conf" "$conf"
+    systemctl restart bluetooth.service || warn "could not restart Bluetooth; reboot to apply input.conf"
+}
+
 install_display_helper() {
     log "Installing the generic USB-C DP readiness helper"
     local bin="/usr/local/bin/paddlefish-display"
@@ -830,19 +894,19 @@ install_display_helper() {
 
 install_session_integrations() {
     install_audio
+    install_bluetooth_config
     install_display_helper
 }
 
 install_hardware() {
     if (( ! HARDWARE_OK )); then
-        warn "Skipping kernel-pinned hardware enablement (fan, UHID, USB-C host overlay, NVMe)."
+        warn "Skipping kernel-pinned hardware enablement (fan, USB-C host overlay, NVMe)."
         return 0
     fi
 
-    ARTIFACT_DIR="$(mktemp -d /var/tmp/paddlefish-artifacts.XXXXXX)"
+    ensure_artifact_dir
     download_artifacts
     install_fan
-    install_uhid
     install_usb_host_overlay
     install_nvme_overlays
 }
@@ -910,6 +974,7 @@ main() {
     validate_config
     install_configs
     install_session_integrations
+    install_uhid
     install_hardware
     final_summary
 }

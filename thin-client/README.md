@@ -60,14 +60,16 @@ while the build/config differs. The two checks are treated differently:
 
 - **Hard gates**: `uname -r` must equal `6.6.98-vendor-sun60iw2` and the board
   model must be `Orange Pi Zero 3W`. A hard mismatch prints a loud
-  `KERNEL MISMATCH` block and, with `STRICT_KERNEL_CHECK=1`, **skips all
-  kernel-pinned hardware enablement** (fan profile, `uhid.ko`, USB-C host
-  overlay, NVMe overlays if enabled). The niri/foot/fuzzel/firefox base install
-  still completes and the warning is repeated in the final summary. No
-  mismatched module is ever force-loaded. Set `STRICT_KERNEL_CHECK=0` to
-  proceed anyway; the `modinfo` vermagic check and `modprobe -n` plan check in
-  `install_uhid()` remain authoritative and still refuse a module that does
-  not match.
+  `KERNEL MISMATCH` block and, with `STRICT_KERNEL_CHECK=1`, **skips the
+  kernel-pinned hardware enablement** (fan profile, USB-C host overlay, NVMe
+  overlays if enabled). The niri/foot/fuzzel/firefox base install still
+  completes and the warning is repeated in the final summary. UHID is handled
+  separately: if the running kernel already provides `uhid` it is used and
+  `paddlefish-uhid.conf` is installed so it loads at boot; only when no module
+  exists is the pinned Perideck `uhid.ko` needed, and then the `modinfo`
+  vermagic check and `modprobe -n` plan check remain authoritative. No
+  mismatched module is ever force-loaded. Set `STRICT_KERNEL_CHECK=0` to allow
+  the pinned module anyway.
 - **Informational only**: `/boot/config-$(uname -r)` is compared with
   Perideck's pinned 26.8.3 config hash. A difference is **expected on rolling
   26.8.x** and prints a non-blocking `CONFIG HASH DIFFERS` warning; it does
@@ -200,9 +202,12 @@ Copied/adapted from Perideck:
 
 - **Fan profile**: a hardened oneshot service that lowers the CPU fan trip from
   55 °C to 50 °C. The kernel keeps PWM and thermal protection.
-- **UHID module**: a checksum-pinned `uhid.ko` plus `modules-load.d` autoload
-  so BlueZ can expose paired Bluetooth LE mice. Installed only when the kernel
-  matches and no existing UHID implementation is present.
+- **UHID support**: the running kernel's own `uhid` module when present, or a
+  checksum-pinned `uhid.ko` otherwise, plus a `modules-load.d` autoload so
+  BlueZ can expose paired Bluetooth HID devices (BLE mice/keyboards and
+  media-button headsets). The autoload file is always installed; the pinned
+  module is only written when the kernel matches and no UHID implementation
+  exists.
 - **USB-C power-port host overlay**: `perideck-usb0-host.dtbo` in
   `/boot/overlay-user`, merged into a single `user_overlays=` line in
   `/boot/armbianEnv.txt` with a timestamped backup.
@@ -276,8 +281,12 @@ systemd user units.
 - `Super+E`: open Firefox
 - `Mod+Shift+/`: show the niri hotkey overlay
 
-Wi-Fi and other network setup: run `nmtui` inside foot. Pair a Bluetooth
-keyboard or mouse with `bluetoothctl` inside foot. Audio: run `pavucontrol`,
+Wi-Fi and other network setup: run `nmtui` inside foot. Bluetooth: use
+`blueman-manager` from fuzzel, or `bluetoothctl` inside foot; for a new device
+run `power on`, `agent on`, `default-agent`, `scan on`, then `pair`, `trust`
+and `connect` (a bare `connect` on an unpaired or untrusted device fails with
+`br-connection-profile-unavailable`). `mako` is started for desktop
+notifications and `lxpolkit` for privileged prompts. Audio: run `pavucontrol`,
 or use the volume keys managed by WirePlumber (already bound in the niri
 config). The `Paddlefish Audio` desktop entry is available from fuzzel.
 
@@ -314,6 +323,9 @@ niri validate --config ~/.config/niri/config.kdl
 ldd /usr/bin/niri | grep 'not found'
 command -v wdisplays kanshi
 dpkg-query -W -f='${Package} ${Version}\n' wdisplays kanshi
+dpkg-query -W -f='${Package} ${Version}\n' librsvg2-common at-spi2-core libspa-0.2-bluetooth blueman mako-notifier
+cat /etc/bluetooth/input.conf
+wpctl status | grep -i blue
 pgrep -a kanshi
 ls /usr/local/bin/*displays* 2>/dev/null || true
 grep -F 'e7783067b8a74d191e9c86acf14d205057075e968084b0d9f9ab3f5eb17aa3c6' assets/metadata/uhid.SHA256SUMS
@@ -377,11 +389,21 @@ wpctl status
 pavucontrol
 ```
 
-Bluetooth LE mouse pairs but does not move: confirm `/dev/uhid` exists and
-`modinfo -n uhid` resolves to
-`/lib/modules/$(uname -r)/updates/paddlefish/uhid.ko`; reconnect the mouse. A
-`CONFIG HASH DIFFERS` warning does not skip UHID; if `KERNEL MISMATCH` was
-printed, see [Kernel mismatch](#kernel-mismatch-read-this-before-installing).
+Bluetooth LE mouse pairs but does not move: confirm `/dev/uhid` exists,
+`lsmod | grep uhid` shows it loaded, and
+`/etc/modules-load.d/paddlefish-uhid.conf` is present; reconnect the mouse. The
+autoload file is installed even when the distro kernel already provides `uhid`;
+the pinned module is only used when no `uhid` exists. A `CONFIG HASH DIFFERS`
+warning does not skip UHID; if `KERNEL MISMATCH` was printed, see
+[Kernel mismatch](#kernel-mismatch-read-this-before-installing).
+
+Bluetooth headphones/speakers fail with
+`br-connection-profile-unavailable`: the audio profile is not registered.
+Confirm `libspa-0.2-bluetooth` is installed, then reboot (or restart
+`pipewire`, `pipewire-pulse` and `wireplumber` as the user) so WirePlumber
+exposes A2DP/HFP, and reconnect. If the device has media buttons, also check
+`/dev/uhid` and `/etc/bluetooth/input.conf` (`UserspaceHID=true`, the `bluez`
+default on trixie).
 
 Fan profile did not apply: check `systemctl status paddlefish-fan-profile` and
 `journalctl -u paddlefish-fan-profile -b`. The service waits up to 25 s for the
@@ -392,9 +414,15 @@ Overlays did not apply: confirm a single `user_overlays=` line in
 rebooted after installing. A timestamped
 `/boot/armbianEnv.txt.before-paddlefish-*` backup is kept.
 
-`wdisplays` does not list outputs: it needs a compositor implementing
-`wlr-output-management-unstable-v1`; niri 26.04 supports version 4. Run it
-inside the niri session (not over SSH) and check `niri msg outputs`.
+`wdisplays` prints AT-SPI/dbind or Adwaita pixbuf warnings, or exits with
+`Muistialueen ylitys` (SIGSEGV): the warnings mean `at-spi2-core` or
+`librsvg2-common` is missing and are fixed by this installer. The Debian
+trixie `wdisplays 1.1.1` also has a known NULL-head segfault
+(`artizirk/wdisplays#18`, fixed upstream in 1.3.0, not packaged in trixie);
+with the single USB-C DP monitor, arranging outputs is optional — use
+`niri msg outputs` and `kanshi`. `wdisplays` needs a compositor implementing
+`wlr-output-management-unstable-v1` (niri 26.04 supports version 4); run it
+inside niri, not over SSH.
 
 `kanshi` changes nothing: the shipped `~/.config/kanshi/config` is a commented
 starter with no profiles, which is intentional. Add a `profile { ... }` block

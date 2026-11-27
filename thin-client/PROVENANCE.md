@@ -71,17 +71,44 @@ authored for this branch; it is not copied from Paddlefish `main`, whose
 `shikane` config uses a different TOML format. Shikane itself is not packaged
 in Debian trixie, so it was not used.
 
+Debian trixie ships `wdisplays 1.1.1`, which has a known NULL-head
+segmentation fault (`artizirk/wdisplays#18`), fixed upstream in 1.3.0 but not
+packaged in trixie. On the single USB-C DP monitor, `niri msg outputs` and
+`kanshi` are sufficient; `wdisplays` remains a manual, optional GUI.
+
 The source-built `nwg-displays` 0.5.0 wheel was dropped: its `python3 -m
 installer` step (Debian's `python3-installer 0.7.0`) refuses to overwrite
 existing files, so a partial earlier install broke re-runs. `install.sh` now
 cleans up any leftover `nwg-displays` files instead; `uninstall.sh` does the
 same.
 
+## Bluetooth and GTK runtime packages (Debian trixie apt)
+
+`--no-install-recommends` alone used to omit the GTK3 `Recommends:` chain and
+the PipeWire BlueZ plugin. These are now installed explicitly from the Debian
+trixie arm64 repository (APT's signed metadata is the trust boundary; versions
+are not pinned):
+
+| Package | Why |
+| --- | --- |
+| `librsvg2-common` | SVG gdk-pixbuf loader. Without it GTK cannot load Adwaita's `bullet-symbolic.svg`; `libgtk-3-0t64` only *Recommends* it. |
+| `at-spi2-core` | Provides the `org.a11y.Bus` accessibility bus that GTK3 probes; without it every GTK app prints a `dbind-WARNING`. |
+| `libgtk-3-bin` | GTK3 helper programs and caches (`libgtk-3-0t64` Recommends). |
+| `libspa-0.2-bluetooth` | PipeWire's BlueZ5 SPA plugin; it registers A2DP/HFP endpoints. Without it, connecting Bluetooth headphones fails with `org.bluez.Error.Failed br-connection-profile-unavailable` (it is only a `Recommends` of the `pipewire-audio` metapackage we do not install). |
+| `blueman` | GTK Bluetooth manager. The applet is not used because niri has no tray; launch `blueman-manager` from fuzzel. |
+| `lxpolkit` | polkit authentication agent, started by `spawn-at-startup` so Blueman's privileged actions can prompt. |
+| `mako-notifier` | Wayland notification daemon. It `Provides: notification-daemon`, satisfying Blueman's virtual dependency without pulling an X11-oriented daemon; started by `spawn-at-startup "/usr/bin/mako"`. |
+
+`assets/bluetooth/input.conf` is original to this branch. It pins
+`UserspaceHID=true` (the BlueZ 5.73+ default) and `ClassicBondedOnly=true`.
+`install.sh` backs up the `bluez` conffile before overwriting it, and
+`uninstall.sh` restores it.
+
 ## Copied from Paddlefish `main`
 
 | Destination | Source | Status |
 | --- | --- | --- |
-| `config/niri/config.kdl` | `system_files/all/etc/skel/.config/niri/config.kdl` | Adapted: removed Waybar/nm-applet startup, Waybar toggle, Bluetooth helper binds, swaylock, mako, orca, `playerctl`, `brightnessctl`; kept Srcery colors, navigation/workspace/layout binds, screenshots, Firefox PiP rule, `wpctl` volume keys; replaced the `nwg-displays` `monitor.kdl` include with `spawn-at-startup "/usr/bin/kanshi"`. |
+| `config/niri/config.kdl` | `system_files/all/etc/skel/.config/niri/config.kdl` | Adapted: removed Waybar/nm-applet startup, Waybar toggle, Bluetooth helper binds, swaylock, orca, `playerctl`, `brightnessctl`; kept Srcery colors, navigation/workspace/layout binds, screenshots, Firefox PiP rule, `wpctl` volume keys; replaced the `nwg-displays` `monitor.kdl` include with `spawn-at-startup "/usr/bin/kanshi"`; re-added `spawn-at-startup "/usr/bin/mako"` and `"/usr/bin/lxpolkit"` for notifications and polkit prompts. |
 | `config/foot/foot.ini` | `system_files/all/etc/skel/.config/foot/foot.ini` | Adapted: `font=FiraCode:size=9`. |
 | `config/fuzzel/fuzzel.ini` | `system_files/all/etc/skel/.config/fuzzel/fuzzel.ini` | Adapted: `font=FiraCode:size=12`. |
 | `config/gtk-3.0/settings.ini` | `system_files/all/etc/skel/.config/gtk-3.0/settings.ini` | Verbatim. |
@@ -112,7 +139,7 @@ compiled by Perideck with only debug data stripped; it is not Apache-2.0.
 
 Xorg/Xfce/glamor/GLX/XPresent, `xrandr` mode-setting, `startx`/tty2
 reservation, `modetest` DE-0 bootstrap, XREAL 1S native-mode table and USB
-power-reset, blueman/wpa_gui, Netplan/wpa_supplicant network changes,
+power-reset, wpa_gui, Netplan/wpa_supplicant network changes,
 greetd autologin, PowerVR, Chromium/Cedar hardware video, AirPlay, Xfce
 panel/genmon/telemetry, and the source-built `nwg-displays` 0.5.0 wheel
 (replaced by the Debian `wdisplays` + `kanshi` packages; see

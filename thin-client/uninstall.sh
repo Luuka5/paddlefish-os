@@ -113,6 +113,21 @@ remove_dir_if_empty() {
     fi
 }
 
+restore_backup() {
+    local path="$1"
+    local pointer
+    pointer="${STATE_DIR}/backup-$(basename -- "$path")"
+    [[ -f "$pointer" ]] || return 0
+
+    local backup=""
+    IFS= read -r backup < "$pointer" || true
+    [[ -n "$backup" && -f "$backup" ]] || return 0
+
+    log "Restoring $path from $backup"
+    run cp -a -- "$backup" "$path"
+    run rm -f -- "$backup" "$pointer"
+}
+
 stop_niri_service() {
     local user="$1"
 
@@ -272,6 +287,7 @@ remove_new_files() {
     fi
 
     remove_overlay_names
+    restore_backup /etc/bluetooth/input.conf
     remove_path /run/paddlefish-display
     remove_dir_if_empty /usr/local/lib/paddlefish/fan
     remove_dir_if_empty /usr/local/lib/paddlefish
@@ -385,8 +401,10 @@ Runtime packages most likely added by this installer:
   libxcb1 libx11-xcb1 libxshmfence1 libdisplay-info2 libseat1 libinput10
   libxkbcommon0 libwayland-server0 libwayland-client0 libpixman-1-0
   libcairo2 libpango-1.0-0 libglib2.0-0t64 libpipewire-0.3-0 libdbus-1-3
-  libudev1 libdrm2 bluez network-manager wpasupplicant wireless-regdb
+  libudev1 libdrm2 network-manager wpasupplicant wireless-regdb
   polkitd libpam-systemd pipewire pipewire-pulse wireplumber curl kmod
+  bluez blueman lxpolkit mako-notifier libspa-0.2-bluetooth
+  librsvg2-common libgtk-3-bin at-spi2-core adwaita-icon-theme
   xdg-desktop-portal xdg-desktop-portal-gtk python3
 
 wdisplays and kanshi are installed from Debian trixie APT, not from source.
