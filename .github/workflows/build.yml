@@ -24,18 +24,18 @@ jobs:
       matrix:
         include:
           - variant: desktop
-            base_image: ghcr.io/ublue-os/base-main:latest
-            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45
+            base_image: ghcr.io/ublue-os/base-main:latest-20261211
+            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45-7.3.8-300.fc45.x86_64
             build_nvidia: "N"
             build_desktop: "Y"
           - variant: desktop-nvidia
-            base_image: ghcr.io/ublue-os/base-main:latest
-            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45
+            base_image: ghcr.io/ublue-os/base-main:latest-20261211
+            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45-7.3.8-300.fc45.x86_64
             build_nvidia: "Y"
             build_desktop: "Y"
           - variant: server
             base_image: quay.io/fedora/fedora-bootc:45
-            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45
+            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45-7.3.8-300.fc45.x86_64
             build_nvidia: "N"
             build_desktop: "N"
     timeout-minutes: 60
