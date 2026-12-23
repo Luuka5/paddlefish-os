@@ -154,6 +154,22 @@ per-project home volume and no seeding.
 ./scripts/paddlefish-dev --clean-cache       # remove shared caches (all projects)
 ```
 
+To run the command from any directory, symlink it onto `PATH` (it resolves its
+own location, so the symlink and `--local`/`--build` keep working):
+
+```sh
+ln -s "$PWD/scripts/paddlefish-dev" ~/.local/bin/paddlefish-dev
+# or add the scripts directory to PATH:
+export PATH="$PWD/scripts:$PATH"
+```
+
+The Paddlefish OS images also install `paddlefish-dev` at
+`/usr/local/bin/paddlefish-dev` and define the fish abbreviation `m` for it
+(`m --gui` expands to `paddlefish-dev --gui`). The GHCR owner is baked into the
+image via the `PADDLEFISH_DEV_OWNER` build arg (derived from `origin` by
+`scripts/build.sh`; raw `podman build` must pass it), so registry pulls work
+from the installed OS. `--local`/`--build` still require a repository checkout.
+
 Images are pulled from GHCR (`ghcr.io/<owner>/paddlefish-dev-<variant>:latest`)
 by default; use `--local` (or `--build`) to build them from this repo instead.
 Every project directory gets its own container and (with `--podman`) sidecar,

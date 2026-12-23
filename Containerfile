@@ -3,6 +3,7 @@ ARG AKMODS_NVIDIA_IMAGE=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA_MAJOR_
 ARG BASE_IMAGE=ghcr.io/ublue-os/base-main:latest
 ARG BUILD_NVIDIA=N
 ARG BUILD_DESKTOP=Y
+ARG PADDLEFISH_DEV_OWNER=
 
 FROM ${AKMODS_NVIDIA_IMAGE} AS akmods_nvidia
 
@@ -17,13 +18,17 @@ FROM ${BASE_IMAGE}
 # Re-declare so these are available inside RUN instructions of this stage.
 ARG BUILD_DESKTOP=Y
 ARG BUILD_NVIDIA=N
+ARG PADDLEFISH_DEV_OWNER=
 
 # Fail loudly (instead of silently skipping a feature) if a gate is unset or
 # invalid. Without this, a missing gate variable would quietly produce an image
 # missing desktop steps and the build would still "succeed".
 RUN \
     case "${BUILD_DESKTOP}" in Y|N) ;; *) echo "BUILD_DESKTOP must be Y or N (got '${BUILD_DESKTOP}')" >&2; exit 1;; esac && \
-    case "${BUILD_NVIDIA}" in Y|N) ;; *) echo "BUILD_NVIDIA must be Y or N (got '${BUILD_NVIDIA}')" >&2; exit 1;; esac
+    case "${BUILD_NVIDIA}" in Y|N) ;; *) echo "BUILD_NVIDIA must be Y or N (got '${BUILD_NVIDIA}')" >&2; exit 1;; esac && \
+    case "${PADDLEFISH_DEV_OWNER}" in \
+        ""|*[!a-z0-9-]*) echo "PADDLEFISH_DEV_OWNER must be a lowercase GitHub owner (letters, digits, '-') (got '${PADDLEFISH_DEV_OWNER}')" >&2; exit 1;; \
+    esac
 
 COPY system_files/all/ /
 COPY scripts/base.sh /tmp/scripts/base.sh
@@ -77,6 +82,13 @@ RUN --mount=type=bind,from=akmods_nvidia,src=/rpms,dst=/tmp/akmods-nv-rpms \
 RUN if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia-verify.sh; fi
 
 RUN if [ "${BUILD_NVIDIA}" = "Y" ]; then /tmp/scripts/nvidia-finalize.sh; fi
+
+# Dev container runner, plus the GHCR owner baked for registry pulls from the
+# installed OS.
+COPY scripts/paddlefish-dev /usr/local/bin/paddlefish-dev
+RUN install -d /usr/share/paddlefish && \
+    printf '%s\n' "${PADDLEFISH_DEV_OWNER}" > /usr/share/paddlefish/dev-owner && \
+    chmod 0644 /usr/share/paddlefish/dev-owner
 
 RUN rm -rf /tmp/scripts /tmp/nvim.root /.gitkeep /run/dnf /var/log/dnf5.log \
          /var/cache/libdnf5 /var/lib/dnf/repos /var/cache/ldconfig/aux-cache
