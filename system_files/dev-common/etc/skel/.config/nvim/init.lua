@@ -43,7 +43,7 @@ vim.opt.exrc = false
 -- [[ Keymaps ]]
 local opts = { noremap = true, silent = true }
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>", opts)
-vim.keymap.set("t", "<Esc><Esc>", "<C-\\><C-n>", opts)
+vim.keymap.set("t", "<C-Esc>", "<C-\\><C-n>", opts)
 vim.keymap.set("n", "<C-h>", "<C-w><C-h>", opts)
 vim.keymap.set("n", "<C-j>", "<C-w><C-j>", opts)
 vim.keymap.set("n", "<C-k>", "<C-w><C-k>", opts)

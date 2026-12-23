@@ -58,8 +58,9 @@ local opts = { noremap = true, silent = true }
 -- <Esc> clears search highlighting.
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>", opts)
 
--- Leave terminal mode (easier than the default <C-\><C-n>).
-vim.keymap.set("t", "<Esc><Esc>", "<C-\\><C-n>", opts)
+-- Leave terminal mode with Ctrl+Esc (easy to reach, and distinct from Esc in
+-- OpenCode and other TUIs). The default <C-\><C-n> remains available.
+vim.keymap.set("t", "<C-Esc>", "<C-\\><C-n>", opts)
 
 -- Move between split windows.
 vim.keymap.set("n", "<C-h>", "<C-w><C-h>", opts)
