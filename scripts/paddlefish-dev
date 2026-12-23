@@ -26,6 +26,7 @@ set -euo pipefail
 #   --recreate         Recreate the container (and sidecar) even if it exists
 #   --clean            Remove this project's container and sidecar
 #   --clean-cache      Remove the shared caches (affects ALL projects)
+#   --keep             Leave the container running when this session exits
 #   -h, --help         Show this help
 #
 # With no `-- command`, a login fish shell is started in /workspace. Images are
@@ -67,6 +68,10 @@ do_build=0
 recreate=0
 clean=0
 clean_cache=0
+keep=0
+if [ "${PADDLEFISH_DEV_KEEP:-}" = "1" ]; then
+    keep=1
+fi
 ports=()
 run_cmd=()
 
@@ -113,6 +118,7 @@ Options:
   --recreate         Recreate the container (and sidecar) even if it exists
   --clean            Remove this project's container and sidecar
   --clean-cache      Remove the shared caches (affects ALL projects)
+  --keep             Leave the container running when this session exits
   -h, --help         Show this help
 
 With no `-- command`, a login fish shell is started in /workspace. Images are
@@ -179,6 +185,9 @@ while [ "$#" -gt 0 ]; do
             ;;
         --clean-cache)
             clean_cache=1
+            ;;
+        --keep)
+            keep=1
             ;;
         -h|--help)
             usage
@@ -251,6 +260,44 @@ cleanup() {
     echo "Done."
 }
 
+stop_idle() {
+    if podman container exists "$name"; then
+        local running managed remaining
+        running=$(podman inspect -f '{{ .State.Running }}' "$name" 2>/dev/null || true)
+        managed=$(podman inspect -f '{{ index .Config.Labels "paddlefish.managed" }}' "$name" 2>/dev/null || true)
+        if [ "$running" = "true" ]; then
+            [ "$managed" = "true" ] || return 0
+            remaining=$(podman exec "$name" sh -c '
+                command -v ps >/dev/null 2>&1 || exit 1
+                ps -eo pid=,ppid=,args= | awk -v self=$$ '\''
+                    $1 != 1 && $1 != self && $2 != self { print }
+                '\''
+            ' 2>/dev/null) || return 0
+            [ -z "$remaining" ] || return 0
+            podman stop --time 2 "$name" >/dev/null 2>&1 || true
+        fi
+    fi
+
+    if podman container exists "$sidecar"; then
+        local sidecar_running sidecar_managed
+        sidecar_running=$(podman inspect -f '{{ .State.Running }}' "$sidecar" 2>/dev/null || true)
+        sidecar_managed=$(podman inspect -f '{{ index .Config.Labels "paddlefish.managed" }}' "$sidecar" 2>/dev/null || true)
+        if [ "$sidecar_running" = "true" ] && [ "$sidecar_managed" = "true" ]; then
+            podman stop --time 2 "$sidecar" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+on_exit() {
+    local rc=$?
+    trap '' HUP INT TERM
+    set +e
+    if [ "$keep" -eq 0 ]; then
+        stop_idle
+    fi
+    exit "$rc"
+}
+
 if [ "$clean_cache" -eq 1 ]; then
     echo "Removing shared cache volumes (used by ALL projects)"
     podman volume rm "${cache_names[@]}" >/dev/null 2>&1 || true
@@ -290,6 +337,7 @@ fi
 if [ "$with_podman" -eq 1 ]; then
     if ! podman container exists "$sidecar"; then
         podman run -d --name "$sidecar" \
+            --label "paddlefish.managed=true" \
             --entrypoint /bin/sh \
             --privileged --security-opt label=disable \
             --device /dev/fuse \
@@ -324,6 +372,7 @@ if ! podman container exists "$name"; then
         --env "TERM=${TERM:-xterm-256color}"
         --env "COLORTERM=${COLORTERM:-truecolor}"
         --label "paddlefish.signature=${signature}"
+        --label "paddlefish.managed=true"
     )
 
     # Shared package caches (persist across containers, reused by all projects).
@@ -388,8 +437,13 @@ else
     podman start "$name" >/dev/null 2>&1 || true
 fi
 
+trap 'on_exit' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 if [ "${#run_cmd[@]}" -gt 0 ]; then
-    exec podman exec -it -w /workspace "$name" "${run_cmd[@]}"
+    podman exec -it -w /workspace "$name" "${run_cmd[@]}"
 else
-    exec podman exec -it -w /workspace "$name" /usr/bin/fish -l
+    podman exec -it -w /workspace "$name" /usr/bin/fish -l
 fi

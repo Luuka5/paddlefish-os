@@ -151,6 +151,7 @@ per-project home volume and no seeding.
 ./scripts/paddlefish-dev --net=host          # host networking (no -p)
 ./scripts/paddlefish-dev --podman            # podman-in-podman sidecar
 ./scripts/paddlefish-dev -- cargo test       # run a command instead of a shell
+./scripts/paddlefish-dev --keep              # leave container running after exit
 ./scripts/paddlefish-dev --clean             # remove this project's container
 ./scripts/paddlefish-dev --clean-cache       # remove shared caches (all projects)
 ```
@@ -176,6 +177,15 @@ by default; use `--local` (or `--build`) to build them from this repo instead.
 Every project directory gets its own container and (with `--podman`) sidecar,
 derived from the directory path; `--clean` removes them and `--recreate`
 rebuilds the container.
+After the last process started by a `paddlefish-dev` session exits, the script
+stops that project's container (and its sidecar). It only stops containers
+labeled `paddlefish.managed=true`, preserves the container filesystem and
+volumes for reuse on the next run, and leaves the container running if any
+process remains inside it (including background jobs or manual `podman exec`
+sessions). Cleanup is best-effort: it runs on normal exit and catchable
+terminal-close signals, but not if the script is killed with `SIGKILL` or
+crashes, and concurrent invocations can race. Pass `--keep` or set
+`PADDLEFISH_DEV_KEEP=1` to disable auto-stop for a session.
 The project directory is bind-mounted at `/workspace` and set as the working
 directory; the container hostname is the directory name. SELinux labeling is
 disabled for the container (`--security-opt label=disable`), so host binds and
