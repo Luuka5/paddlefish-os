@@ -22,6 +22,7 @@ set -euo pipefail
 #   -p, --publish PORT Publish a container port (repeatable)
 #   --net=host         Use the host network (mutually exclusive with -p)
 #   --podman           Start a per-project podman sidecar (podman-in-podman)
+#   --mount-vcs-config Mount host jj and git config read-only
 #   --local            Build the image from source instead of pulling it
 #   --build            Rebuild the image from source (implies --local)
 #   --recreate         Recreate the container (and sidecar) even if it exists
@@ -69,6 +70,7 @@ gpu=""
 net=""
 local=0
 with_podman=0
+vcs_config=0
 do_build=0
 recreate=0
 clean=0
@@ -108,6 +110,22 @@ cache_dests=(
     /home/dev/.local/share/nvim
 )
 
+vcs_mount_args=()
+vcs_mount_sig=""
+
+add_vcs_mount() {
+    local src=$1 dst=$2 kind=$3
+    [ -e "$src" ] || return 0
+    if [ "$kind" = "file" ] && [ ! -f "$src" ]; then
+        return 0
+    fi
+    if [ "$kind" = "dir" ] && [ ! -d "$src" ]; then
+        return 0
+    fi
+    vcs_mount_args+=(--volume "${src}:${dst}:ro")
+    vcs_mount_sig+="${src}>${dst},"
+}
+
 build_profile() {
     profile_slug_parts=()
     profile_flags=()
@@ -121,6 +139,10 @@ build_profile() {
     if [ "$with_podman" -eq 1 ]; then
         profile_slug_parts+=("podman")
         profile_flags+=("--podman")
+    fi
+    if [ "$vcs_config" -eq 1 ]; then
+        profile_slug_parts+=("vcs-config")
+        profile_flags+=("--mount-vcs-config")
     fi
     if [ "$net" = "host" ]; then
         profile_slug_parts+=("net=host")
@@ -179,6 +201,9 @@ apply_profile() {
                 ;;
             --podman)
                 with_podman=1
+                ;;
+            --mount-vcs-config)
+                vcs_config=1
                 ;;
             --net=host)
                 net="host"
@@ -317,6 +342,7 @@ Options:
   -p, --publish PORT Publish a container port (repeatable)
   --net=host         Use the host network (mutually exclusive with -p)
   --podman           Start a per-project podman sidecar (podman-in-podman)
+  --mount-vcs-config Mount host jj and git config read-only
   --local            Build the image from source instead of pulling it
   --build            Rebuild the image from source (implies --local)
   --recreate         Recreate the container (and sidecar) even if it exists
@@ -403,6 +429,10 @@ while [ "$#" -gt 0 ]; do
             with_podman=1
             kind_explicit=1
             ;;
+        --mount-vcs-config)
+            vcs_config=1
+            kind_explicit=1
+            ;;
         --local)
             local=1
             ;;
@@ -455,7 +485,7 @@ command -v podman >/dev/null 2>&1 || { echo "podman is required" >&2; exit 1; }
 if [ "$profile_seen" -eq 1 ]; then
     [ -n "$profile" ] || { echo "--profile requires a non-empty value" >&2; exit 2; }
     if [ "$kind_explicit" -eq 1 ]; then
-        echo "--profile cannot be combined with --gui, --gpu, --podman, --net, or --publish" >&2
+        echo "--profile cannot be combined with --gui, --gpu, --podman, --mount-vcs-config, --net, or --publish" >&2
         exit 2
     fi
     case "$profile" in
@@ -510,6 +540,20 @@ if [ "$net" = "host" ] && [ "${#ports[@]}" -gt 0 ]; then
     exit 2
 fi
 
+if [ "$vcs_config" -eq 1 ]; then
+    host_config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+    add_vcs_mount "$host_config_home/jj/config.toml" "/home/dev/.config/jj/config.toml" file
+    add_vcs_mount "$host_config_home/jj/conf.d" "/home/dev/.config/jj/conf.d" dir
+    add_vcs_mount "$HOME/.jjconfig.toml" "/home/dev/.jjconfig.toml" file
+    add_vcs_mount "$HOME/.gitconfig" "/home/dev/.gitconfig" file
+    add_vcs_mount "$host_config_home/git" "/home/dev/.config/git" dir
+    if [ -n "$vcs_mount_sig" ]; then
+        vcs_mount_sig=$(printf '%s' "$vcs_mount_sig" | sha256sum | cut -c1-16)
+    else
+        vcs_mount_sig="none"
+    fi
+fi
+
 # By default use the prebuilt image from the registry; --local builds from
 # source with a localhost tag.
 if [ "$local" -eq 1 ] || [ -z "$owner" ]; then
@@ -532,7 +576,11 @@ hostname=$(basename -- "$project" \
 ports_sig=""
 for p in "${ports[@]}"; do ports_sig+="${p},"; done
 sig_version=3
-signature="v=${sig_version};variant=${variant};gui=${gui};gpu=${gpu};net=${net};ports=${ports_sig};podman=${with_podman};path=${project}"
+vcs_sig=""
+if [ "$vcs_config" -eq 1 ]; then
+    vcs_sig=";vcs=${vcs_mount_sig}"
+fi
+signature="v=${sig_version};variant=${variant};gui=${gui};gpu=${gpu};net=${net};ports=${ports_sig};podman=${with_podman};path=${project}${vcs_sig}"
 
 cleanup() {
     echo "Removing development container for ${project}"
@@ -661,6 +709,10 @@ if ! podman container exists "$name"; then
     for i in "${!cache_names[@]}"; do
         run_args+=(--volume "${cache_names[$i]}:${cache_dests[$i]}")
     done
+
+    if [ "${#vcs_mount_args[@]}" -gt 0 ]; then
+        run_args+=("${vcs_mount_args[@]}")
+    fi
 
     if [ "$net" = "host" ]; then
         run_args+=(--network host)

@@ -154,6 +154,7 @@ image's `/home/dev`; there is no per-project home volume and no seeding.
 ./scripts/paddlefish-dev -p 3000:3000        # publish a port (repeatable)
 ./scripts/paddlefish-dev --net=host          # host networking (no -p)
 ./scripts/paddlefish-dev --podman            # podman-in-podman sidecar
+./scripts/paddlefish-dev --mount-vcs-config  # share host jj/git config read-only
 ./scripts/paddlefish-dev -- cargo test       # run a command instead of a shell
 ./scripts/paddlefish-dev --profile=gpu=nvidia+podman  # reuse a saved kind
 ./scripts/paddlefish-dev --keep              # leave container running after exit
@@ -205,10 +206,16 @@ explicit `--dir`, or `--profile=PATH@NAME` to also set the project directory
 ```
 
 Profile names are generated from the kind (`core`, `gui`, `gpu=amd`,
-`gpu=nvidia`, plus `+podman`, `+net=host`, `+port=HOST:CONTAINER`). Profiles
-cannot be combined with kind flags, but control flags such as `--local`,
-`--recreate`, and `--keep` still work. History is stored under
-`${XDG_STATE_HOME:-$HOME/.local/state}/paddlefish-dev/`.
+`gpu=nvidia`, plus `+podman`, `+vcs-config`, `+net=host`,
+`+port=HOST:CONTAINER`). Profiles cannot be combined with kind flags, but
+control flags such as `--local`, `--recreate`, and `--keep` still work. History
+is stored under `${XDG_STATE_HOME:-$HOME/.local/state}/paddlefish-dev/`.
+
+`--mount-vcs-config` mounts existing host VCS configuration read-only into the
+container: `$XDG_CONFIG_HOME/jj/config.toml`, `$XDG_CONFIG_HOME/jj/conf.d`,
+`~/.jjconfig.toml`, `~/.gitconfig`, and `$XDG_CONFIG_HOME/git`. Missing paths
+are skipped; SSH keys and credential files are not mounted. The option is part
+of the recorded container kind, so toggling it recreates the container.
 
 Fish completion is installed system-wide at
 `/usr/share/fish/vendor_completions.d/paddlefish-dev.fish`; non-image hosts can

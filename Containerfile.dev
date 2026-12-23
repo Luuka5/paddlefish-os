@@ -83,6 +83,8 @@ RUN mkdir -p \
         /home/dev/.cache \
         /home/dev/.cargo/registry \
         /home/dev/.cargo/git \
+        /home/dev/.config/jj \
+        /home/dev/.config/git \
         /home/dev/.npm \
         /home/dev/.bun \
         /home/dev/.local/share/pnpm \
