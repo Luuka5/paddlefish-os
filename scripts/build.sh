@@ -1,9 +1,8 @@
 #!/bin/sh
 set -euo pipefail
 
-FEDORA_MAJOR_VERSION="${FEDORA_MAJOR_VERSION:-45}"
-DESKTOP_BASE_IMAGE="ghcr.io/ublue-os/base-main:latest-20261211"
-AKMODS_NVIDIA_IMAGE="ghcr.io/ublue-os/akmods-nvidia-open:main-45-7.3.8-300.fc45.x86_64"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+. "${SCRIPT_DIR}/versions.env"
 
 build_variant() {
     local name=$1 base=$2 nvidia=$3 desktop=$4
@@ -29,12 +28,12 @@ case "${1:-all}" in
         build_variant desktop-nvidia "${DESKTOP_BASE_IMAGE}" Y Y
         ;;
     server)
-        build_variant server "quay.io/fedora/fedora-bootc:${FEDORA_MAJOR_VERSION}" N N
+        build_variant server "${SERVER_BASE_IMAGE}" N N
         ;;
     all)
         build_variant desktop         "${DESKTOP_BASE_IMAGE}" N Y
         build_variant desktop-nvidia  "${DESKTOP_BASE_IMAGE}" Y Y
-        build_variant server          "quay.io/fedora/fedora-bootc:${FEDORA_MAJOR_VERSION}" N N
+        build_variant server          "${SERVER_BASE_IMAGE}" N N
         ;;
     *)
         echo "Unknown variant: $1 (available: desktop, desktop-nvidia, server, all)"

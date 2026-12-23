@@ -1,6 +1,6 @@
-ARG FEDORA_MAJOR_VERSION=45
-ARG AKMODS_NVIDIA_IMAGE=ghcr.io/ublue-os/akmods-nvidia-open:main-45-7.3.8-300.fc45.x86_64
-ARG BASE_IMAGE=ghcr.io/ublue-os/base-main:latest-20261211
+# Required; set from scripts/versions.env (scripts/build.sh / CI).
+ARG AKMODS_NVIDIA_IMAGE
+ARG BASE_IMAGE
 ARG BUILD_NVIDIA=N
 ARG BUILD_DESKTOP=Y
 

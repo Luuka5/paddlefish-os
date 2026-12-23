@@ -18,7 +18,8 @@ builds container images; it ships no installer or install media.
 ```
 
 Produces `localhost/paddlefish-os-<variant>:latest`. Push it to a registry to
-install it.
+install it. Pinned base and akmods image versions live in
+`scripts/versions.env`; update the desktop base and NVIDIA akmods pins together.
 
 ## Install
 
