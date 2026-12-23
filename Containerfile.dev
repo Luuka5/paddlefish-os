@@ -40,6 +40,9 @@ RUN /tmp/scripts/dev/go.sh
 COPY scripts/dev/c-cpp.sh /tmp/scripts/dev/c-cpp.sh
 RUN /tmp/scripts/dev/c-cpp.sh
 
+COPY scripts/dev/ssh.sh /tmp/scripts/dev/ssh.sh
+RUN /tmp/scripts/dev/ssh.sh
+
 COPY scripts/dev/agents.sh /tmp/scripts/dev/agents.sh
 RUN /tmp/scripts/dev/agents.sh
 

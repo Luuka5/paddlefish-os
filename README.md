@@ -130,8 +130,9 @@ wl-clipboard, tailscale, podman client) is unified with the server image via
 
 Each image includes: Node.js + npm + pnpm + bun + TypeScript + Tailwind CLI,
 Rust via rustup (with clang + mold and the Bevy Linux build deps), Go + gopls,
-a C/C++ toolchain (gcc, clang, clangd, cmake, ninja, gdb/lldb), and pinned
-`opencode` and `pi` coding agents plus the Paseo CLI/daemon. The nvidia variant
+a C/C++ toolchain (gcc, clang, clangd, cmake, ninja, gdb/lldb), OpenSSH server
+and client, and pinned `opencode` and `pi` coding agents plus the Paseo
+CLI/daemon. The nvidia variant
 adds `cuda-toolkit`. Rust toolchains use rustup with `stable` preinstalled under
 `/usr/local/rustup`; that directory is writable by `dev`, so project-pinned or
 additional toolchains such as `nightly` can be installed at runtime with
@@ -216,6 +217,13 @@ container: `$XDG_CONFIG_HOME/jj/config.toml`, `$XDG_CONFIG_HOME/jj/conf.d`,
 `~/.jjconfig.toml`, `~/.gitconfig`, and `$XDG_CONFIG_HOME/git`. Missing paths
 are skipped; SSH keys and credential files are not mounted. The option is part
 of the recorded container kind, so toggling it recreates the container.
+
+The dev images include the OpenSSH server and the shared key-only
+`10-paddlefish.conf`, but neither the image nor `paddlefish-dev` starts or
+enables `sshd`. For direct container SSH access on a server, start the
+container with a published port, generate host keys at runtime (`ssh-keygen
+-A`), provision `/home/dev/.ssh/authorized_keys`, and run `/usr/sbin/sshd -D
+-e` manually.
 
 Fish completion is installed system-wide at
 `/usr/share/fish/vendor_completions.d/paddlefish-dev.fish`; non-image hosts can
