@@ -77,7 +77,8 @@ RUN useradd --create-home --shell /usr/bin/fish dev
 # The skel copy from useradd can be root-owned, and podman creates missing
 # parents of the cache volume mounts as root; either way tools cannot write to
 # ~/.config, ~/.local/share, ~/.cache or ~/go. Create the cache mount points
-# and make the whole home tree owned by dev.
+# and make the whole home tree owned by dev. Also make the system-wide rustup
+# home writable so dev can install additional toolchains (e.g. nightly) at runtime.
 RUN mkdir -p \
         /home/dev/.cache \
         /home/dev/.cargo/registry \
@@ -87,7 +88,7 @@ RUN mkdir -p \
         /home/dev/.local/share/pnpm \
         /home/dev/.local/share/nvim \
         /home/dev/go/pkg/mod && \
-    chown -R dev:dev /home/dev
+    chown -R dev:dev /home/dev /usr/local/rustup
 
 # Let the container user install packages at runtime (sudo is from base.sh).
 # The account has no password, so this is passwordless by necessity.

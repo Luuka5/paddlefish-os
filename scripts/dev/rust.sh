@@ -30,8 +30,10 @@ dnf5 install -y \
 dnf5 clean all
 
 # rustup with the default profile plus the components a Rust dev setup wants.
-# Toolchains live system-wide under /usr/local; CARGO_HOME is left to the user
-# so the crate cache lands in the per-project home volume.
+# Toolchains live system-wide under /usr/local and are made writable to dev by
+# Containerfile.dev so rustup can install additional toolchains at runtime;
+# CARGO_HOME is left to the user so the crate cache lands in the per-project
+# home volume.
 export RUSTUP_HOME=/usr/local/rustup
 export CARGO_HOME=/usr/local/cargo
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- \
