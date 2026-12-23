@@ -4,7 +4,9 @@
 -- uses the habamax colorscheme instead.
 --
 -- Colors come from the terminal palette (srcery, see foot.ini and
--- fish/config.fish); termguicolors stays off so Neovim never emits RGB.
+-- fish/config.fish); termguicolors stays off so Neovim never emits RGB. Fish
+-- uses ANSI palette names matching foot.ini, so its colors in :terminal resolve
+-- to the same srcery palette instead of 256-color approximations.
 
 vim.cmd("highlight clear")
 if vim.fn.exists("syntax_on") == 1 then
