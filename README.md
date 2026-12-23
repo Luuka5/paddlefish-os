@@ -119,7 +119,7 @@ without a keypress. See `system_files/all/usr/share/paddlefish/nvim/clipboard.lu
 Separate development container images live alongside the OS images. They are
 run on demand, one instance per project directory, and are not part of the
 installed OS. Basic tooling (fish, zoxide, vim, git, ripgrep, fd, fzf,
-wl-clipboard, podman client) is unified with the server image via
+wl-clipboard, tailscale, podman client) is unified with the server image via
 `scripts/base.sh`; the language toolchains and agents are dev-only.
 
 | Variant | Purpose |

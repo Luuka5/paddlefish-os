@@ -24,7 +24,8 @@ dnf5 install -y \
     fd-find \
     ripgrep \
     foot-terminfo \
-    wl-clipboard
+    wl-clipboard \
+    tailscale
 
 # jujutsu (jj) is packaged in the aldantanneo/jj-vcs COPR, which tracks the
 # latest upstream release. Enable it via a repo file so this works on every
