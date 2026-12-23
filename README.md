@@ -151,6 +151,7 @@ per-project home volume and no seeding.
 ./scripts/paddlefish-dev --net=host          # host networking (no -p)
 ./scripts/paddlefish-dev --podman            # podman-in-podman sidecar
 ./scripts/paddlefish-dev -- cargo test       # run a command instead of a shell
+./scripts/paddlefish-dev --profile=gpu=nvidia+podman  # reuse a saved kind
 ./scripts/paddlefish-dev --keep              # leave container running after exit
 ./scripts/paddlefish-dev --clean             # remove this project's container
 ./scripts/paddlefish-dev --clean-cache       # remove shared caches (all projects)
@@ -186,6 +187,31 @@ sessions). Cleanup is best-effort: it runs on normal exit and catchable
 terminal-close signals, but not if the script is killed with `SIGKILL` or
 crashes, and concurrent invocations can race. Pass `--keep` or set
 `PADDLEFISH_DEV_KEEP=1` to disable auto-stop for a session.
+
+Each successful run records the container kind used for the canonical project
+directory (variant/GUI/GPU, podman sidecar, networking, and published ports;
+transient flags such as `--local`/`--build` and commands are not recorded).
+Use `--profile=NAME` to replay a saved kind for the current directory or an
+explicit `--dir`, or `--profile=PATH@NAME` to also set the project directory
+(the same as `--dir PATH`). For example:
+
+```sh
+./scripts/paddlefish-dev --profile=gpu=nvidia+podman
+./scripts/paddlefish-dev --profile=../..@gui
+```
+
+Profile names are generated from the kind (`core`, `gui`, `gpu=amd`,
+`gpu=nvidia`, plus `+podman`, `+net=host`, `+port=HOST:CONTAINER`). Profiles
+cannot be combined with kind flags, but control flags such as `--local`,
+`--recreate`, and `--keep` still work. History is stored under
+`${XDG_STATE_HOME:-$HOME/.local/state}/paddlefish-dev/`.
+
+Fish completion is installed system-wide at
+`/usr/share/fish/vendor_completions.d/paddlefish-dev.fish`; non-image hosts can
+symlink it into `~/.config/fish/completions/`. Completion suggests saved kinds
+for the current directory, or, when the current directory has no history,
+nearest-ancestor kinds as `--profile=<relative-path>@NAME` (with descriptions
+showing the equivalent `--dir` invocation).
 The project directory is bind-mounted at `/workspace` and set as the working
 directory; the container hostname is the directory name. SELinux labeling is
 disabled for the container (`--security-opt label=disable`), so host binds and

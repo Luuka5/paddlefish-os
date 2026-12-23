@@ -15,6 +15,7 @@ set -euo pipefail
 #
 # Options:
 #   --dir DIR          Project directory (default: current directory)
+#   --profile NAME     Reuse a saved container kind (PATH@NAME for another dir)
 #   --gui              Share the host Wayland/X11 session (implies the gui image)
 #   --gpu=amd          Share /dev/dri for AMD/Intel GPUs (implies the gui image)
 #   --gpu=nvidia       Pass the NVIDIA CDI GPU (implies the nvidia image)
@@ -57,6 +58,8 @@ if [ -z "$owner" ] && [ -r /usr/share/paddlefish/dev-owner ]; then
 fi
 owner="${owner,,}"
 
+state_root="${XDG_STATE_HOME:-$HOME/.local/state}/paddlefish-dev"
+
 project="$PWD"
 variant="core"
 gui=0
@@ -69,6 +72,12 @@ recreate=0
 clean=0
 clean_cache=0
 keep=0
+profile=""
+profile_seen=0
+profile_name=""
+dir_explicit=0
+kind_explicit=0
+complete_profiles=0
 if [ "${PADDLEFISH_DEV_KEEP:-}" = "1" ]; then
     keep=1
 fi
@@ -97,6 +106,198 @@ cache_dests=(
     /home/dev/.local/share/nvim
 )
 
+build_profile() {
+    profile_slug_parts=()
+    profile_flags=()
+    if [ -n "$gpu" ]; then
+        profile_slug_parts+=("gpu=$gpu")
+        profile_flags+=("--gpu=$gpu")
+    elif [ "$variant" = "gui" ] || [ "$gui" -eq 1 ]; then
+        profile_slug_parts+=("gui")
+        profile_flags+=("--gui")
+    fi
+    if [ "$with_podman" -eq 1 ]; then
+        profile_slug_parts+=("podman")
+        profile_flags+=("--podman")
+    fi
+    if [ "$net" = "host" ]; then
+        profile_slug_parts+=("net=host")
+        profile_flags+=("--net=host")
+    elif [ "${#ports[@]}" -gt 0 ]; then
+        local p
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            profile_slug_parts+=("port=$p")
+            profile_flags+=("--publish=$p")
+        done < <(printf '%s\n' "${ports[@]}" | LC_ALL=C sort)
+    fi
+    if [ "${#profile_slug_parts[@]}" -eq 0 ]; then
+        profile_slug="core"
+    else
+        profile_slug=$(IFS=+; printf '%s' "${profile_slug_parts[*]}")
+    fi
+}
+
+profile_file_for_name() {
+    local want=$1
+    local scope_dir="$state_root/projects/$instance_id"
+    local f slug
+    [ -d "$scope_dir/profiles" ] || return 1
+    for f in "$scope_dir"/profiles/*; do
+        [ -f "$f" ] || continue
+        IFS= read -r slug < "$f" || continue
+        if [ "$slug" = "$want" ]; then
+            printf '%s' "$f"
+            return 0
+        fi
+    done
+    return 1
+}
+
+apply_profile() {
+    local file=$1
+    local first=1 line
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ "$first" -eq 1 ]; then
+            first=0
+            continue
+        fi
+        case "$line" in
+            --gui)
+                gui=1
+                [ "$variant" = "core" ] && variant="gui"
+                ;;
+            --gpu=amd)
+                gpu="amd"
+                variant="gui"
+                ;;
+            --gpu=nvidia)
+                gpu="nvidia"
+                variant="nvidia"
+                ;;
+            --podman)
+                with_podman=1
+                ;;
+            --net=host)
+                net="host"
+                ;;
+            --publish=*)
+                ports+=("${line#--publish=}")
+                ;;
+            '')
+                ;;
+            *)
+                echo "Invalid profile entry in ${file}: ${line}" >&2
+                return 1
+                ;;
+        esac
+    done < "$file"
+}
+
+record_profile() {
+    build_profile
+    local scope_dir="$state_root/projects/$instance_id"
+    local profiles_dir="$scope_dir/profiles"
+    (umask 077; mkdir -p "$profiles_dir") || return 0
+    if [ "$(cat -- "$scope_dir/path" 2>/dev/null || true)" != "$project" ]; then
+        printf '%s\n' "$project" > "$scope_dir/path" 2>/dev/null || true
+    fi
+    local profile_hash file tmp
+    profile_hash=$(
+        {
+            printf '%s\n' "$profile_slug"
+            if [ "${#profile_flags[@]}" -gt 0 ]; then
+                printf '%s\n' "${profile_flags[@]}"
+            fi
+        } | sha256sum | cut -c1-16
+    )
+    file="$profiles_dir/$profile_hash"
+    if [ -e "$file" ]; then
+        touch -- "$file" 2>/dev/null || true
+        return 0
+    fi
+    tmp=$(mktemp "$profiles_dir/.tmp.XXXXXX" 2>/dev/null) || return 0
+    {
+        printf '%s\n' "$profile_slug"
+        if [ "${#profile_flags[@]}" -gt 0 ]; then
+            printf '%s\n' "${profile_flags[@]}"
+        fi
+    } > "$tmp" || { rm -f -- "$tmp"; return 0; }
+    mv -f -- "$tmp" "$file" 2>/dev/null || { rm -f -- "$tmp"; return 0; }
+}
+
+profile_flags_display() {
+    local file=$1
+    local first=1 line out=""
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ "$first" -eq 1 ]; then
+            first=0
+            continue
+        fi
+        [ -n "$line" ] || continue
+        case "$line" in
+            --publish=*) out+=" --publish ${line#--publish=}" ;;
+            *) out+=" $line" ;;
+        esac
+    done < "$file"
+    printf '%s' "$out"
+}
+
+complete_profiles_output() {
+    local cwd scope rel=""
+    if [ "$dir_explicit" -eq 1 ]; then
+        cwd=$(readlink -f -- "$PWD" 2>/dev/null) || return 0
+        scope=$(readlink -f -- "$project" 2>/dev/null) || return 0
+        [ -d "$scope" ] || return 0
+    else
+        cwd=$(readlink -f -- "$PWD" 2>/dev/null) || return 0
+        scope="$cwd"
+    fi
+
+    while :; do
+        local sid pdir f slug flags desc candidate found=0
+        sid=$(printf '%s' "$scope" | sha256sum | cut -c1-12)
+        pdir="$state_root/projects/$sid/profiles"
+        if [ -d "$pdir" ]; then
+            while IFS= read -r f; do
+                case "$f" in .*) continue ;; esac
+                [ -f "$pdir/$f" ] || continue
+                IFS= read -r slug < "$pdir/$f" || continue
+                found=1
+                flags=$(profile_flags_display "$pdir/$f")
+                if [ -z "$rel" ]; then
+                    candidate="--profile=$slug"
+                    if [ -n "$flags" ]; then
+                        desc="${flags# }"
+                    else
+                        desc="core (no flags)"
+                    fi
+                else
+                    candidate="--profile=${rel}@${slug}"
+                    if [ -n "$flags" ]; then
+                        desc="from ${scope}: --dir ${rel}${flags}"
+                    else
+                        desc="from ${scope}: --dir ${rel} (core, no flags)"
+                    fi
+                fi
+                printf '%s\t%s\n' "$candidate" "$desc"
+            done < <(ls -1t -- "$pdir" 2>/dev/null)
+        fi
+        if [ "$found" -eq 1 ]; then
+            return 0
+        fi
+        if [ "$dir_explicit" -eq 1 ] || [ "$scope" = "/" ]; then
+            return 0
+        fi
+        if [ -z "$rel" ]; then
+            rel=".."
+        else
+            rel="../$rel"
+        fi
+        scope=$(dirname -- "$scope")
+    done
+}
+
 usage() {
     cat <<'EOF'
 paddlefish-dev - run a Paddlefish OS development container for the current
@@ -107,6 +308,7 @@ Usage:
 
 Options:
   --dir DIR          Project directory (default: current directory)
+  --profile NAME     Reuse a saved container kind (PATH@NAME for another dir)
   --gui              Share the host Wayland/X11 session (implies the gui image)
   --gpu=amd          Share /dev/dri for AMD/Intel GPUs (implies the gui image)
   --gpu=nvidia       Pass the NVIDIA CDI GPU (implies the nvidia image)
@@ -134,18 +336,41 @@ while [ "$#" -gt 0 ]; do
             shift
             [ "$#" -ge 1 ] || { echo "--dir requires an argument" >&2; exit 2; }
             project="$1"
+            dir_explicit=1
+            ;;
+        --dir=*)
+            project="${1#--dir=}"
+            dir_explicit=1
+            ;;
+        --profile)
+            shift
+            [ "$#" -ge 1 ] || { echo "--profile requires an argument" >&2; exit 2; }
+            [ "$profile_seen" -eq 0 ] || { echo "--profile may only be given once" >&2; exit 2; }
+            profile="$1"
+            profile_seen=1
+            ;;
+        --profile=*)
+            [ "$profile_seen" -eq 0 ] || { echo "--profile may only be given once" >&2; exit 2; }
+            profile="${1#--profile=}"
+            profile_seen=1
+            ;;
+        --complete-profiles)
+            complete_profiles=1
             ;;
         --gui)
             gui=1
             [ "$variant" = "core" ] && variant="gui"
+            kind_explicit=1
             ;;
         --gpu=amd)
             gpu="amd"
             variant="gui"
+            kind_explicit=1
             ;;
         --gpu=nvidia)
             gpu="nvidia"
             variant="nvidia"
+            kind_explicit=1
             ;;
         --gpu)
             echo "--gpu requires a value: amd or nvidia" >&2
@@ -156,12 +381,15 @@ while [ "$#" -gt 0 ]; do
             shift
             [ "$#" -ge 1 ] || { echo "${opt} requires an argument" >&2; exit 2; }
             ports+=("$1")
+            kind_explicit=1
             ;;
         --publish=*)
             ports+=("${1#--publish=}")
+            kind_explicit=1
             ;;
         --net=host)
             net="host"
+            kind_explicit=1
             ;;
         --net)
             echo "--net requires a value (only 'host' is supported)" >&2
@@ -169,6 +397,7 @@ while [ "$#" -gt 0 ]; do
             ;;
         --podman)
             with_podman=1
+            kind_explicit=1
             ;;
         --local)
             local=1
@@ -212,11 +441,37 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+if [ "$complete_profiles" -eq 1 ]; then
+    complete_profiles_output
+    exit 0
+fi
+
 command -v podman >/dev/null 2>&1 || { echo "podman is required" >&2; exit 1; }
 
-if [ "$net" = "host" ] && [ "${#ports[@]}" -gt 0 ]; then
-    echo "--net=host cannot be combined with -p/--publish" >&2
-    exit 2
+if [ "$profile_seen" -eq 1 ]; then
+    [ -n "$profile" ] || { echo "--profile requires a non-empty value" >&2; exit 2; }
+    if [ "$kind_explicit" -eq 1 ]; then
+        echo "--profile cannot be combined with --gui, --gpu, --podman, --net, or --publish" >&2
+        exit 2
+    fi
+    case "$profile" in
+        *@*)
+            if [ "$dir_explicit" -eq 1 ]; then
+                echo "use --dir with --profile=NAME, or --profile=PATH@NAME, not both" >&2
+                exit 2
+            fi
+            profile_path="${profile%@*}"
+            profile_name="${profile##*@}"
+            if [ -z "$profile_path" ] || [ -z "$profile_name" ]; then
+                echo "invalid --profile value: ${profile}" >&2
+                exit 2
+            fi
+            project="$profile_path"
+            ;;
+        *)
+            profile_name="$profile"
+            ;;
+    esac
 fi
 
 project=$(readlink -f "$project")
@@ -227,6 +482,20 @@ name="paddlefish-dev-${instance_id}"
 sidecar="paddlefish-dev-podman-${instance_id}"
 podman_storage_vol="paddlefish-dev-podman-storage-${instance_id}"
 podman_run_vol="paddlefish-dev-podman-run-${instance_id}"
+
+if [ "$profile_seen" -eq 1 ]; then
+    if profile_file=$(profile_file_for_name "$profile_name"); then
+        apply_profile "$profile_file" || exit 1
+    else
+        echo "profile '${profile_name}' not found for ${project}" >&2
+        exit 1
+    fi
+fi
+
+if [ "$net" = "host" ] && [ "${#ports[@]}" -gt 0 ]; then
+    echo "--net=host cannot be combined with -p/--publish" >&2
+    exit 2
+fi
 
 # By default use the prebuilt image from the registry; --local builds from
 # source with a localhost tag.
@@ -436,6 +705,8 @@ if ! podman container exists "$name"; then
 else
     podman start "$name" >/dev/null 2>&1 || true
 fi
+
+record_profile || true
 
 trap 'on_exit' EXIT
 trap 'exit 129' HUP
