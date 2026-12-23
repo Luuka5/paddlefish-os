@@ -52,7 +52,6 @@ jobs:
             BASE_IMAGE="${DESKTOP_BASE_IMAGE}"
           fi
           podman build \
-            --build-arg "FEDORA_MAJOR_VERSION=${FEDORA_MAJOR_VERSION}" \
             --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
             --build-arg "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}" \
             --build-arg "BUILD_NVIDIA=${{ matrix.build_nvidia }}" \

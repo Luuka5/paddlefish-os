@@ -26,7 +26,6 @@ build_variant() {
     local image="paddlefish-os-${name}"
     echo "Building ${name} (Fedora ${FEDORA_MAJOR_VERSION}, nvidia=${nvidia}, desktop=${desktop})..."
     podman build \
-        --build-arg "FEDORA_MAJOR_VERSION=${FEDORA_MAJOR_VERSION}" \
         --build-arg "BASE_IMAGE=${base}" \
         --build-arg "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}" \
         --build-arg "BUILD_NVIDIA=${nvidia}" \
