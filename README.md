@@ -217,7 +217,11 @@ for the current directory, or, when the current directory has no history,
 nearest-ancestor kinds as `--profile=<relative-path>@NAME` (with descriptions
 showing the equivalent `--dir` invocation).
 The project directory is bind-mounted at `/workspace` and set as the working
-directory; the container hostname is the directory name. SELinux labeling is
+directory; when invoked from a subdirectory of an explicitly selected parent
+project (such as `--dir ..` or `--profile=../@NAME`), the session starts in the
+matching `/workspace/<relative-path>` instead. Plain invocation from a
+subdirectory still creates its own project container. The container hostname is
+the directory name. SELinux labeling is
 disabled for the container (`--security-opt label=disable`), so host binds and
 the Wayland/GPU sockets work without relabeling. `$HOME` is the image's
 `/home/dev` (ephemeral per container), so config updates ship automatically with

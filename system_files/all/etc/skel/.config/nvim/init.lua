@@ -99,6 +99,7 @@ vim.api.nvim_create_autocmd("VimEnter", {
     -- TermOpen does not fire for this startup terminal, so apply the terminal
     -- window defaults manually.
     terminal_window_defaults()
+    vim.cmd("startinsert")
   end,
 })
 

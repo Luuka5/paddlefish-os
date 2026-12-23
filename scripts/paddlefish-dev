@@ -30,8 +30,10 @@ set -euo pipefail
 #   --keep             Leave the container running when this session exits
 #   -h, --help         Show this help
 #
-# With no `-- command`, a login fish shell is started in /workspace. Images are
-# pulled from GHCR by default; use --local to build from this repo instead.
+# With no `-- command`, a login fish shell is started in /workspace (or the
+# matching /workspace subdirectory when entering an explicitly selected parent
+# project). Images are pulled from GHCR by default; use --local to build from
+# this repo instead.
 
 # Resolve our own path (following symlinks and PATH lookup) so the runner can be
 # symlinked into ~/.local/bin or its scripts directory added to PATH.
@@ -323,8 +325,10 @@ Options:
   --keep             Leave the container running when this session exits
   -h, --help         Show this help
 
-With no `-- command`, a login fish shell is started in /workspace. Images are
-pulled from GHCR by default; use --local to build from this repo instead.
+With no `-- command`, a login fish shell is started in /workspace (or the
+matching /workspace subdirectory when entering an explicitly selected parent
+project). Images are pulled from GHCR by default; use --local to build from
+this repo instead.
 The project directory is bind-mounted at /workspace (SELinux labeling is
 disabled for the container, so host mounts work without relabeling).
 EOF
@@ -476,6 +480,15 @@ fi
 
 project=$(readlink -f "$project")
 [ -d "$project" ] || { echo "not a directory: $project" >&2; exit 1; }
+
+invocation_dir=$(readlink -f -- "$PWD")
+exec_workdir=/workspace
+if [ "$invocation_dir" != "$project" ]; then
+    rel_prefix="$project/"
+    if [ "${invocation_dir#"$rel_prefix"}" != "$invocation_dir" ]; then
+        exec_workdir="/workspace/${invocation_dir#"$rel_prefix"}"
+    fi
+fi
 
 instance_id=$(printf '%s' "$project" | sha256sum | cut -c1-12)
 name="paddlefish-dev-${instance_id}"
@@ -719,7 +732,7 @@ exec_env=(
 )
 
 if [ "${#run_cmd[@]}" -gt 0 ]; then
-    podman exec -it "${exec_env[@]}" -w /workspace "$name" "${run_cmd[@]}"
+    podman exec -it "${exec_env[@]}" -w "$exec_workdir" "$name" "${run_cmd[@]}"
 else
-    podman exec -it "${exec_env[@]}" -w /workspace "$name" /usr/bin/fish -l
+    podman exec -it "${exec_env[@]}" -w "$exec_workdir" "$name" /usr/bin/fish -l
 fi
