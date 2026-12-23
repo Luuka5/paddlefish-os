@@ -8,7 +8,7 @@ set -euo pipefail
 #
 # FEDORA_MAJOR_VERSION is passed in from the build so the repo matches the base
 # image; the authoritative NVIDIA .repo file is fetched for that major.
-FEDORA_MAJOR_VERSION="${FEDORA_MAJOR_VERSION:-44}"
+FEDORA_MAJOR_VERSION="${FEDORA_MAJOR_VERSION:-45}"
 cuda_repo="https://developer.download.nvidia.com/compute/cuda/repos/fedora${FEDORA_MAJOR_VERSION}/x86_64"
 
 # Fetch NVIDIA's own repo file for this Fedora major instead of hardcoding it
@@ -17,8 +17,18 @@ curl -fsSL -o /etc/yum.repos.d/cuda-fedora.repo \
     "${cuda_repo}/cuda-fedora${FEDORA_MAJOR_VERSION}.repo"
 
 # Toolkit only. Installing the `cuda` meta instead would also pull the driver
-# bundle, which must come from the host.
-dnf5 install -y cuda-toolkit
+# bundle, which must come from the host. NVIDIA no longer publishes the
+# unversioned package name for every Fedora release, so resolve the latest
+# versioned toolkit package when the alias is unavailable.
+if ! dnf5 install -y cuda-toolkit; then
+    cuda_toolkit="$(dnf5 repoquery --available --latest-limit=1 \
+        --qf '%{name}' 'cuda-toolkit-[0-9]*' | sed -n '1p')"
+    if [ -z "${cuda_toolkit}" ]; then
+        echo "No versioned CUDA toolkit package is available" >&2
+        exit 1
+    fi
+    dnf5 install -y "${cuda_toolkit}"
+fi
 
 dnf5 clean all
 

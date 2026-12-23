@@ -1,10 +1,16 @@
-ARG FEDORA_MAJOR_VERSION=44
+ARG FEDORA_MAJOR_VERSION=45
 ARG AKMODS_NVIDIA_IMAGE=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA_MAJOR_VERSION}
 ARG BASE_IMAGE=ghcr.io/ublue-os/base-main:latest
 ARG BUILD_NVIDIA=N
 ARG BUILD_DESKTOP=Y
 
 FROM ${AKMODS_NVIDIA_IMAGE} AS akmods_nvidia
+
+FROM ${BASE_IMAGE} AS shikane_builder
+
+RUN dnf5 install -y cargo && \
+    CARGO_HOME=/tmp/cargo cargo install --locked --root /out shikane && \
+    rm -rf /tmp/cargo /var/cache/dnf /var/cache/libdnf5
 
 FROM ${BASE_IMAGE}
 
@@ -34,6 +40,17 @@ RUN --mount=type=bind,source=system_files/server,target=/tmp/server \
     if [ "${BUILD_NVIDIA}" = "Y" ]; then cp -a /tmp/desktop-nvidia/. /; fi
 
 COPY scripts/ /tmp/scripts/
+COPY --from=shikane_builder /out/bin/shikane /usr/local/bin/shikane
+COPY --from=shikane_builder /out/bin/shikanectl /usr/local/bin/shikanectl
+
+# User presets are policy, not enablement: apply Shikane's target link at
+# image build time so it works for users created by installers as well as
+# users created by first boot.
+RUN if [ "${BUILD_DESKTOP}" = "Y" ]; then \
+        install -d /etc/systemd/user/graphical-session.target.wants && \
+        ln -s /usr/lib/systemd/user/shikane.service \
+            /etc/systemd/user/graphical-session.target.wants/shikane.service; \
+    fi
 
 RUN /tmp/scripts/nvim-plugins.sh
 

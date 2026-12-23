@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  FEDORA_MAJOR_VERSION: "44"
+  FEDORA_MAJOR_VERSION: "45"
 
 permissions:
   contents: read
@@ -25,14 +25,17 @@ jobs:
         include:
           - variant: desktop
             base_image: ghcr.io/ublue-os/base-main:latest
+            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45
             build_nvidia: "N"
             build_desktop: "Y"
           - variant: desktop-nvidia
             base_image: ghcr.io/ublue-os/base-main:latest
+            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45
             build_nvidia: "Y"
             build_desktop: "Y"
           - variant: server
-            base_image: quay.io/fedora/fedora-bootc:44
+            base_image: quay.io/fedora/fedora-bootc:45
+            akmods_nvidia_image: ghcr.io/ublue-os/akmods-nvidia-open:main-45
             build_nvidia: "N"
             build_desktop: "N"
     timeout-minutes: 60
@@ -52,6 +55,7 @@ jobs:
           podman build \
             --build-arg "FEDORA_MAJOR_VERSION=${{ env.FEDORA_MAJOR_VERSION }}" \
             --build-arg "BASE_IMAGE=${{ matrix.base_image }}" \
+            --build-arg "AKMODS_NVIDIA_IMAGE=${{ matrix.akmods_nvidia_image }}" \
             --build-arg "BUILD_NVIDIA=${{ matrix.build_nvidia }}" \
             --build-arg "BUILD_DESKTOP=${{ matrix.build_desktop }}" \
             -f Containerfile \
