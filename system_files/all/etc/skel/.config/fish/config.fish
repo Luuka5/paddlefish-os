@@ -5,9 +5,6 @@ end
 # No "Welcome to fish" greeting.
 set -g fish_greeting
 
-# Use nvim as the default shell (it starts a terminal by default).
-set -gx SHELL /usr/bin/nvim
-
 # Srcery Color Palette for Fish Shell (ANSI names matching foot.ini)
 set -g fish_color_normal brwhite
 set -g fish_color_command green

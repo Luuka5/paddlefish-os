@@ -713,8 +713,13 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+exec_env=(
+    --env "TERM=${TERM:-xterm-256color}"
+    --env "COLORTERM=${COLORTERM:-truecolor}"
+)
+
 if [ "${#run_cmd[@]}" -gt 0 ]; then
-    podman exec -it -w /workspace "$name" "${run_cmd[@]}"
+    podman exec -it "${exec_env[@]}" -w /workspace "$name" "${run_cmd[@]}"
 else
-    podman exec -it -w /workspace "$name" /usr/bin/fish -l
+    podman exec -it "${exec_env[@]}" -w /workspace "$name" /usr/bin/fish -l
 fi
