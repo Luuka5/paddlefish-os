@@ -8,8 +8,16 @@ set -euo pipefail
 # The paddlefish-dev runner builds images on demand; this script is for
 # building/refreshing them explicitly.
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-root=$(CDPATH= cd -- "${here}/../.." && pwd)
+# Resolve our own path (following symlinks and PATH lookup) so this script can
+# be symlinked or invoked through PATH too.
+self=${0}
+case "$self" in
+    */*) ;;
+    *) self=$(command -v -- "$self" 2>/dev/null || printf '%s' "$self") ;;
+esac
+self=$(readlink -f -- "$self")
+here=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd -P)
+root=$(CDPATH= cd -- "${here}/../.." && pwd -P)
 
 FEDORA_MAJOR_VERSION="${FEDORA_MAJOR_VERSION:-45}"
 BASE_IMAGE="${BASE_IMAGE:-registry.fedoraproject.org/fedora:${FEDORA_MAJOR_VERSION}}"

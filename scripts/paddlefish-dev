@@ -31,16 +31,28 @@ set -euo pipefail
 # With no `-- command`, a login fish shell is started in /workspace. Images are
 # pulled from GHCR by default; use --local to build from this repo instead.
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo_dir=$(CDPATH= cd -- "${script_dir}/.." && pwd)
+# Resolve our own path (following symlinks and PATH lookup) so the runner can be
+# symlinked into ~/.local/bin or its scripts directory added to PATH.
+self=${BASH_SOURCE[0]}
+case "$self" in
+    */*) ;;
+    *) self=$(command -v -- "$self" 2>/dev/null || printf '%s' "$self") ;;
+esac
+self=$(readlink -f -- "$self")
+script_dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd -P)
+repo_dir=$(CDPATH= cd -- "${script_dir}/.." && pwd -P)
 
 # GHCR image owner, derived from this repo's origin (github.com/<owner>/...).
 # Used to pull prebuilt dev images from the registry by default. Override with
-# $PADDLEFISH_DEV_OWNER. If undetectable, fall back to local builds.
+# $PADDLEFISH_DEV_OWNER; OS images bake it in /usr/share/paddlefish/dev-owner.
+# If undetectable, fall back to local builds.
 owner="${PADDLEFISH_DEV_OWNER:-}"
 if [ -z "$owner" ] && command -v git >/dev/null 2>&1 \
     && url=$(git -C "$repo_dir" remote get-url origin 2>/dev/null); then
     owner=$(printf '%s' "$url" | sed -E 's#^.*github\.com[:/]([^/]+)/.*$#\1#')
+fi
+if [ -z "$owner" ] && [ -r /usr/share/paddlefish/dev-owner ]; then
+    owner=$(tr -d '[:space:]' < /usr/share/paddlefish/dev-owner)
 fi
 owner="${owner,,}"
 
@@ -254,7 +266,12 @@ fi
 # the prebuilt image from the registry.
 if [ "$local" -eq 1 ] || [ -z "$owner" ]; then
     if [ "$do_build" -eq 1 ] || ! podman image exists "$image"; then
-        "$repo_dir/scripts/dev/build.sh" "$variant"
+        build_script="${repo_dir}/scripts/dev/build.sh"
+        [ -x "$build_script" ] || {
+            echo "cannot find ${build_script}; symlink the repository's scripts/paddlefish-dev instead of copying it" >&2
+            exit 1
+        }
+        "$build_script" "$variant"
     fi
 else
     echo "Pulling ${image}"

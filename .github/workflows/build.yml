@@ -57,6 +57,7 @@ jobs:
             --build-arg "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}" \
             --build-arg "BUILD_NVIDIA=${{ matrix.build_nvidia }}" \
             --build-arg "BUILD_DESKTOP=${{ matrix.build_desktop }}" \
+            --build-arg "PADDLEFISH_DEV_OWNER=${IMAGE_OWNER}" \
             -f Containerfile \
             -t "ghcr.io/${IMAGE_OWNER}/paddlefish-os-${{ matrix.variant }}:latest" \
             -t "ghcr.io/${IMAGE_OWNER}/paddlefish-os-${{ matrix.variant }}:${{ github.sha }}" \
